@@ -104,6 +104,48 @@ std::string RegistryValueShort(const RegistrySnapshot& snap) {
     return DescribeRegistrySnapshot(snap);
 }
 
+std::string BlockReasonRu(std::string_view detail) {
+    if (detail.empty()) return {};
+    if (detail.find("BitLocker / device encryption") != std::string_view::npos) {
+        return "BitLocker / шифрование на томе — сырой VBR не перезаписываем";
+    }
+    if (detail.find("BitLocker protection state unknown") != std::string_view::npos) {
+        return "Статус BitLocker не прочитан (fvevol / WMI) — безопасный пропуск VBR";
+    }
+    if (detail.find("system/boot/ESP volume") != std::string_view::npos) {
+        return "Системный / загрузочный том онлайн не блокируется";
+    }
+    if (detail.find("paging file") != std::string_view::npos) {
+        return "На томе лежит файл подкачки — онлайн не блокируется";
+    }
+    if (detail.find("unrecognised or unreadable") != std::string_view::npos) {
+        return "VBR не прочитан или ФС не NTFS/FAT/exFAT (RAW/ReFS)";
+    }
+    if (detail.find("no adapter matched") != std::string_view::npos) {
+        return "Фильтр не нашёл Ethernet/Wi-Fi с ключом NET Class (см. «Текущие ID» / отчёт JSON)";
+    }
+    if (detail.find("no NET class driver key") != std::string_view::npos) {
+        return "Не сопоставлен ключ драйвера NET Class / PNPDeviceID";
+    }
+    if (detail.find("AD domain-joined") != std::string_view::npos) {
+        return "ПК в домене AD — локальная смена имени заблокирована";
+    }
+    if (detail.find("no mounted volume matched") != std::string_view::npos) {
+        return "Подходящий несистемный том не найден";
+    }
+    if (detail.find("not_present_on_machine") != std::string_view::npos ||
+        detail.find("key does not exist") != std::string_view::npos ||
+        detail.find("absent") != std::string_view::npos) {
+        return "Значение отсутствует на этом ПК";
+    }
+    return std::string(detail);
+}
+
+std::string PnpBusPrefix(const std::string& pnpId) {
+    const auto pos = pnpId.find('\\');
+    return pos == std::string::npos ? pnpId : pnpId.substr(0, pos);
+}
+
 size_t CountEnabledMutations(const Profile& p) {
     size_t n = 0;
     if (p.machineGuid.enabled) ++n;
@@ -962,17 +1004,18 @@ void MenuWindow::DrawLogPanel() {
                 ImGui::TextColored(kAmber, "Внимание: %s", w.c_str());
             }
             if (ImGui::CollapsingHeader("Подробная таблица плана (было -> станет)", ImGuiTreeNodeFlags_DefaultOpen)) {
-                if (ImGui::BeginTable("##plan_table", 4, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
-                                      ImGuiTableFlags_ScrollY, ImVec2(0, 175))) {
-                    ImGui::TableSetupColumn("Элемент", ImGuiTableColumnFlags_WidthFixed, 185);
-                    ImGui::TableSetupColumn("Статус", ImGuiTableColumnFlags_WidthFixed, 175);
+                if (ImGui::BeginTable("##plan_table", 5, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
+                                      ImGuiTableFlags_ScrollY, ImVec2(0.0f, 215.0f))) {
+                    ImGui::TableSetupColumn("Элемент", ImGuiTableColumnFlags_WidthFixed, 200.0f);
+                    ImGui::TableSetupColumn("Статус", ImGuiTableColumnFlags_WidthFixed, 150.0f);
                     ImGui::TableSetupColumn("Сейчас", ImGuiTableColumnFlags_WidthStretch, 1.0f);
                     ImGui::TableSetupColumn("Станет", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+                    ImGui::TableSetupColumn("Почему / примечание", ImGuiTableColumnFlags_WidthStretch, 1.1f);
                     ImGui::TableHeadersRow();
                     for (const auto& s : preview_.plan->steps) {
                         ImGui::TableNextRow();
                         ImGui::TableSetColumnIndex(0);
-                        ImGui::TextUnformatted(s.stepId.c_str());
+                        ImGui::TextWrapped("%s", s.stepId.c_str());
                         ImGui::TableSetColumnIndex(1);
                         ImGui::TextColored(SupportColor(s.support), "%s", SupportLabelRu(s.support));
                         if (!s.detail.empty() && ImGui::IsItemHovered()) {
@@ -982,6 +1025,17 @@ void MenuWindow::DrawLogPanel() {
                         ImGui::TextWrapped("%s", s.displayOriginal.c_str());
                         ImGui::TableSetColumnIndex(3);
                         ImGui::TextWrapped("%s", s.displayPlanned.c_str());
+                        ImGui::TableSetColumnIndex(4);
+                        const bool skippedOrGated =
+                            s.support != SupportStatus::Supported &&
+                            s.support != SupportStatus::SupportedRequiresReboot;
+                        if (skippedOrGated && !s.detail.empty()) {
+                            const std::string why = BlockReasonRu(s.detail);
+                            ImGui::TextWrapped("%s", why.c_str());
+                            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", s.detail.c_str());
+                        } else {
+                            ImGui::TextDisabled("—");
+                        }
                     }
                     ImGui::EndTable();
                 }
@@ -1077,6 +1131,10 @@ void MenuWindow::DrawCurrentIdsPanel() {
                 std::string val = FormatMacColon(a.activeMac);
                 if (a.configuredOverride) val += "  (override: " + FormatMacColon(*a.configuredOverride) + ")";
                 val += "  — " + (a.friendlyName.empty() ? a.driverDesc : a.friendlyName);
+                val += a.looksPhysical ? " [физич.]" : " [пропуск all_physical]";
+                val += " ifType=" + std::to_string(a.ifType);
+                if (!a.deviceInstanceId.empty()) val += " bus=" + PnpBusPrefix(a.deviceInstanceId);
+                if (a.looksPhysical && a.classSubkey.empty()) val += " (нет ключа NET Class)";
                 row("MAC: " + (a.netCfgInstanceId.size() > 13 ? a.netCfgInstanceId.substr(1, 8) : a.driverDesc), val);
             }
             for (const auto& v : machine_->volumes) {
@@ -1084,7 +1142,12 @@ void MenuWindow::DrawCurrentIdsPanel() {
                 std::string val = v.snapshot.fileSystem.empty()
                     ? "<недоступен>"
                     : (FormatVolumeSerial32(v.snapshot.serial32) + " (" + v.snapshot.fileSystem + ")");
-                if (v.support == SupportStatus::BlockedOnlineSystemVolume) val += " — системный том";
+                if (v.snapshot.bitLockerStatusKnown && v.snapshot.bitLockerProtected) {
+                    val += " [BitLocker]";
+                }
+                if (v.support != SupportStatus::Supported && !v.blockReason.empty()) {
+                    val += " — " + BlockReasonRu(v.blockReason);
+                }
                 row("Том " + name, val);
             }
             ImGui::EndTable();
