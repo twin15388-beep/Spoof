@@ -20,6 +20,7 @@
 #include <ws2tcpip.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <map>
 #include <set>
@@ -123,8 +124,7 @@ json RunWmiQuery(const wchar_t* wmiNamespace, const wchar_t* wql, std::string& e
     HRESULT hr = ::CoCreateInstance(CLSID_WbemLocator, nullptr, CLSCTX_INPROC_SERVER,
                                     IID_IWbemLocator, locator.PutVoid());
     if (FAILED(hr)) {
-        error = "CoCreateInstance(CLSID_WbemLocator) hr=0x" + ToUpperAscii(HexEncode(
-            std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(&hr), 4)));
+        error = MakeHresult("CoCreateInstance(CLSID_WbemLocator)", hr).Describe();
         return rows;
     }
 
@@ -164,15 +164,29 @@ json RunWmiQuery(const wchar_t* wmiNamespace, const wchar_t* wql, std::string& e
         return rows;
     }
 
+    const auto enumDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
     for (size_t rowIdx = 0; rowIdx < 512; ++rowIdx) {
         ComPtr<IWbemClassObject> obj;
         ULONG returned = 0;
-        hr = enumerator->Next(2000, 1, obj.Put(), &returned);
-        if (hr == WBEM_S_FALSE || returned == 0) {
+        // Dynamic providers (notably fvewmi Win32_EncryptableVolume probing each volume) can exceed a single
+        // 2s Next() slice. WBEM_S_TIMEDOUT (0x00040004) has SUCCEEDED()==true with returned==0; treating it as
+        // end-of-enumeration silently truncated rows. Retry within a bounded 15s budget, else fail explicitly.
+        for (;;) {
+            hr = enumerator->Next(2000, 1, obj.Put(), &returned);
+            if (hr != WBEM_S_TIMEDOUT || returned != 0) break;
+            if (std::chrono::steady_clock::now() >= enumDeadline) {
+                error = "IEnumWbemClassObject::Next timed out after 15s (results incomplete; treated as error)";
+                return rows;
+            }
+        }
+        if (hr == WBEM_S_FALSE) {
             break;
         }
         if (FAILED(hr)) {
             error = MakeHresult("IEnumWbemClassObject::Next", hr).Describe();
+            break;
+        }
+        if (returned == 0) {
             break;
         }
         json row = json::object();
@@ -456,7 +470,44 @@ std::optional<std::vector<AdapterInspection>> InspectNetworkAdapters(WinError& e
         adapters.push_back(std::move(a));
     }
 
-    // Map NetCfgInstanceId -> class subkey + PNPDeviceID via SetupAPI on GUID_DEVCLASS_NET.
+    const auto guidKey = [](std::string_view s) {
+        std::string t = ToUpperAscii(TrimAscii(s));
+        if (t.size() >= 2 && t.front() == '{' && t.back() == '}') {
+            t = t.substr(1, t.size() - 2);
+        }
+        return t;
+    };
+
+    // Primary/fallback map NetCfgInstanceId -> full HKLM NET class subkey directly from the 64-bit registry.
+    // Bug fixed: DIREG_DRV already opens Class\{4d36e972...}\00xx, which has NetCfgInstanceId / DriverDesc
+    // but NOT a 'Driver' value (that value lives in Enum and is exposed via SPDRP_DRIVER). Reading 'Driver'
+    // from DIREG_DRV failed with ERROR_FILE_NOT_FOUND and skipped every physical NIC (e.g. Realtek 2.5GbE).
+    std::map<std::string, std::string> classByGuid;
+    {
+        WinError enumErr;
+        const std::string netBase = WideToUtf8(kNetClassSubkey);
+        if (const auto names = RegistryBackend::EnumerateSubkeys("HKLM", netBase, enumErr)) {
+            size_t scanned = 0;
+            for (const auto& name : *names) {
+                if (++scanned > 2048) break;
+                if (name.empty() || name.size() > 8 ||
+                    name.find_first_not_of("0123456789") != std::string::npos) continue;
+                const std::string cls = netBase + "\\" + name;
+                RegistrySnapshot idSnap;
+                WinError idErr;
+                if (!RegistryBackend::ReadValue("HKLM", cls, "NetCfgInstanceId", idSnap, idErr) ||
+                    !idSnap.existed || idSnap.regType != kRegSz) {
+                    continue;
+                }
+                if (const auto txt = DecodeRegSz(idSnap.rawData)) {
+                    const std::string key = guidKey(*txt);
+                    if (key.size() == 36) classByGuid.emplace(key, cls);
+                }
+            }
+        }
+    }
+
+    // Map NetCfgInstanceId -> PNP DeviceInstanceId (and SPDRP_DRIVER fast path) via SetupAPI on GUID_DEVCLASS_NET.
     UniqueHDevInfo devs(::SetupDiGetClassDevsW(&GUID_DEVCLASS_NET, nullptr, nullptr, DIGCF_PRESENT));
     if (devs) {
         for (DWORD idx = 0; idx < 512; ++idx) {
@@ -469,46 +520,80 @@ std::optional<std::vector<AdapterInspection>> InspectNetworkAdapters(WinError& e
             if (!::SetupDiGetDeviceInstanceIdW(devs.Get(), &did, instId, static_cast<DWORD>(std::size(instId)), nullptr)) {
                 continue;
             }
+            std::string clsFromProp;
+            wchar_t driverProp[256]{};
+            DWORD propType = 0;
+            DWORD required = 0;
+            if (::SetupDiGetDeviceRegistryPropertyW(
+                    devs.Get(), &did, SPDRP_DRIVER, &propType,
+                    reinterpret_cast<PBYTE>(driverProp), sizeof(driverProp) - sizeof(wchar_t), &required) &&
+                propType == REG_SZ) {
+                const std::wstring wp(driverProp);
+                const auto slash = wp.find_last_of(L'\\');
+                if (slash != std::wstring::npos) {
+                    const std::wstring base = wp.substr(0, slash);
+                    const std::wstring leaf = wp.substr(slash + 1);
+                    if (_wcsicmp(base.c_str(), L"{4d36e972-e325-11ce-bfc1-08002be10318}") == 0 &&
+                        !leaf.empty() && leaf.size() <= 8 &&
+                        leaf.find_first_not_of(L"0123456789") == std::wstring::npos) {
+                        clsFromProp = WideToUtf8(kNetClassSubkey) + "\\" + WideToUtf8(leaf);
+                    }
+                }
+            }
+
+            std::string key;
             UniqueHKey drvKey(::SetupDiOpenDevRegKey(devs.Get(), &did, DICS_FLAG_GLOBAL, 0, DIREG_DRV,
                                                      KEY_QUERY_VALUE));
-            if (!drvKey) continue;
-            wchar_t guidBuf[128]{};
-            DWORD guidChars = static_cast<DWORD>(std::size(guidBuf));
-            DWORD type = REG_SZ;
-            if (::RegQueryValueExW(drvKey.Get(), L"NetCfgInstanceId", nullptr, &type,
-                                   reinterpret_cast<LPBYTE>(guidBuf), &guidChars) != ERROR_SUCCESS ||
-                type != REG_SZ) {
-                continue;
+            if (drvKey) {
+                wchar_t guidBuf[128]{};
+                DWORD guidBytes = sizeof(guidBuf);
+                DWORD type = REG_SZ;
+                if (::RegQueryValueExW(drvKey.Get(), L"NetCfgInstanceId", nullptr, &type,
+                                       reinterpret_cast<LPBYTE>(guidBuf), &guidBytes) == ERROR_SUCCESS &&
+                    type == REG_SZ) {
+                    key = guidKey(WideToUtf8(guidBuf));
+                }
             }
-            wchar_t subkeyBuf[256]{};
-            DWORD subkeyBytes = sizeof(subkeyBuf);
-            if (::RegQueryValueExW(drvKey.Get(), L"Driver", nullptr, &type,
-                                   reinterpret_cast<LPBYTE>(subkeyBuf), &subkeyBytes) != ERROR_SUCCESS ||
-                type != REG_SZ) {
-                continue;
+            if (key.size() != 36 && !clsFromProp.empty()) {
+                RegistrySnapshot idSnap;
+                WinError idErr;
+                if (RegistryBackend::ReadValue("HKLM", clsFromProp, "NetCfgInstanceId", idSnap, idErr) &&
+                    idSnap.existed && idSnap.regType == kRegSz) {
+                    if (const auto txt = DecodeRegSz(idSnap.rawData)) key = guidKey(*txt);
+                }
             }
-            const std::string guid = ToUpperAscii(WideToUtf8(guidBuf));
+            if (key.size() != 36) continue;
             for (auto& a : adapters) {
-                if (ToUpperAscii(a.netCfgInstanceId) == guid) {
+                if (guidKey(a.netCfgInstanceId) == key) {
                     a.deviceInstanceId = WideToUtf8(instId);
-                    const std::string cls = WideToUtf8(kNetClassSubkey) + "\\" + WideToUtf8(subkeyBuf);
-                    a.classSubkey = cls;
-                    WinError readErr;
-                    RegistryBackend::ReadValue("HKLM", cls, "NetworkAddress", a.networkAddressValue, readErr);
-                    if (a.networkAddressValue.existed && a.networkAddressValue.regType == kRegSz) {
-                        if (const auto txt = DecodeRegSz(a.networkAddressValue.rawData)) {
-                            a.configuredOverride = ParseMacAddress(*txt);
-                        }
-                    }
-                    // Documented heuristic: Ethernet (6) / IEEE 802.11 (71) whose PNP ID is not ROOT\ software
-                    // enumeration (WAN Miniport, virtual switches, VPN filters).
-                    const std::string instUpper = ToUpperAscii(a.deviceInstanceId);
-                    const bool swRoot = instUpper.rfind("ROOT\\", 0) == 0 || instUpper.rfind("SW\\", 0) == 0;
-                    a.looksPhysical = (a.ifType == IF_TYPE_ETHERNET_CSMACD || a.ifType == IF_TYPE_IEEE80211) && !swRoot;
+                    if (!clsFromProp.empty()) a.classSubkey = clsFromProp;
                     break;
                 }
             }
         }
+    }
+
+    for (auto& a : adapters) {
+        if (a.classSubkey.empty()) {
+            if (const auto it = classByGuid.find(guidKey(a.netCfgInstanceId)); it != classByGuid.end()) {
+                a.classSubkey = it->second;
+            }
+        }
+        if (!a.classSubkey.empty()) {
+            WinError readErr;
+            RegistryBackend::ReadValue("HKLM", a.classSubkey, "NetworkAddress", a.networkAddressValue, readErr);
+            if (a.networkAddressValue.existed && a.networkAddressValue.regType == kRegSz) {
+                if (const auto txt = DecodeRegSz(a.networkAddressValue.rawData)) {
+                    a.configuredOverride = ParseMacAddress(*txt);
+                }
+            }
+        }
+        // Documented heuristic: Ethernet (6) / IEEE 802.11 (71) with resolved NET class + PNP ID that is
+        // not ROOT\ / SW\ software enumeration (WAN Miniport, virtual switches, VPN filters).
+        const std::string instUpper = ToUpperAscii(a.deviceInstanceId);
+        const bool swRoot = instUpper.empty() || instUpper.rfind("ROOT\\", 0) == 0 || instUpper.rfind("SW\\", 0) == 0;
+        a.looksPhysical = (a.ifType == IF_TYPE_ETHERNET_CSMACD || a.ifType == IF_TYPE_IEEE80211) &&
+                          !a.classSubkey.empty() && !swRoot;
     }
     return adapters;
 }
@@ -537,23 +622,62 @@ std::vector<VolumeInspection> InspectVolumes(std::vector<std::string>& warnings)
     }
 
     // 2. BitLocker protection status per drive (WMI Win32_EncryptableVolume). Unknown => block mutation.
+    struct BitLockerWmiState {
+        uint32_t protectionStatus = 2;
+        std::optional<uint32_t> encryptionMethod;
+        std::optional<uint32_t> conversionStatus;
+    };
+    const auto normDriveKey = [](std::string s) -> std::string {
+        s = ToLowerAscii(TrimAscii(s));
+        if (s.size() >= 1 && s[0] >= 'a' && s[0] <= 'z') {
+            if (s.size() >= 2 && s[1] == ':') return s.substr(0, 2);
+            return s.substr(0, 1) + ":";
+        }
+        return {};
+    };
+    const auto normDeviceKey = [](std::string s) -> std::string {
+        s = ToLowerAscii(TrimAscii(s));
+        while (!s.empty() && s.back() == '\\') s.pop_back();
+        return s;
+    };
+    const auto optU32Field = [](const json& r, const char* key) -> std::optional<uint32_t> {
+        if (r.contains(key) && r[key].is_number_integer()) {
+            return static_cast<uint32_t>(r[key].get<int64_t>());
+        }
+        return std::nullopt;
+    };
+
     const bool fvePresent = IsFveDriverPresent();
-    std::map<std::string, uint32_t> protectionByDrive;
+    std::map<std::string, BitLockerWmiState> stateByDrive;
+    std::map<std::string, BitLockerWmiState> stateByDeviceId;
     bool bitlockerKnownGlobally = false;
+    size_t bitlockerRowCount = 0;
     if (fvePresent) {
         ComApartmentGuard com(false);
         if (com.Ok()) {
             std::string wmiErr;
-            const json rows = RunWmiQuery(L"ROOT\\CIMV2\\Security\\MicrosoftVolumeEncryption",
-                                          L"SELECT DriveLetter, ProtectionStatus FROM Win32_EncryptableVolume",
-                                          wmiErr);
+            const json rows = RunWmiQuery(
+                L"ROOT\\CIMV2\\Security\\MicrosoftVolumeEncryption",
+                L"SELECT DriveLetter, DeviceID, ProtectionStatus, EncryptionMethod, ConversionStatus "
+                L"FROM Win32_EncryptableVolume",
+                wmiErr);
             if (wmiErr.empty()) {
                 bitlockerKnownGlobally = true;
+                bitlockerRowCount = rows.size();
                 for (const auto& r : rows) {
-                    if (r.contains("DriveLetter") && r["DriveLetter"].is_string() &&
-                        r.contains("ProtectionStatus") && r["ProtectionStatus"].is_number_integer()) {
-                        const std::string dl = ToLowerAscii(r["DriveLetter"].get<std::string>());
-                        protectionByDrive[dl] = static_cast<uint32_t>(r["ProtectionStatus"].get<int>());
+                    const auto prot = optU32Field(r, "ProtectionStatus");
+                    if (!prot) continue;
+                    BitLockerWmiState st;
+                    st.protectionStatus = *prot;
+                    st.encryptionMethod = optU32Field(r, "EncryptionMethod");
+                    st.conversionStatus = optU32Field(r, "ConversionStatus");
+                    if (r.contains("DriveLetter") && r["DriveLetter"].is_string()) {
+                        const std::string dl = normDriveKey(r["DriveLetter"].get<std::string>());
+                        if (!dl.empty()) stateByDrive[dl] = st;
+                    }
+                    if (r.contains("DeviceID") && r["DeviceID"].is_string()) {
+                        const std::string dev = normDeviceKey(r["DeviceID"].get<std::string>());
+                        if (!dev.empty()) stateByDeviceId[dev] = st;
                     }
                 }
             } else {
@@ -638,15 +762,35 @@ std::vector<VolumeInspection> InspectVolumes(std::vector<std::string>& warnings)
             vi.snapshot.isSystemVolume = (!systemDrive.empty() && driveLower == systemDrive);
             vi.snapshot.hasPageFile = pageFileDrives.contains(driveLower);
             if (fvePresent && bitlockerKnownGlobally) {
-                vi.snapshot.bitLockerStatusKnown = true;
-                const auto it = protectionByDrive.find(driveLower);
-                if (it != protectionByDrive.end()) {
-                    vi.snapshot.bitLockerProtected = (it->second != 0); // 0 = ProtectionOff, 1 = On, 2 = Unknown
-                    if (it->second == 2) {
+                const std::string devKey = normDeviceKey(WideToUtf8(volGuidPath));
+                const BitLockerWmiState* st = nullptr;
+                if (const auto it = stateByDrive.find(normDriveKey(driveLower)); it != stateByDrive.end()) {
+                    st = &it->second;
+                } else if (const auto it = stateByDeviceId.find(devKey); it != stateByDeviceId.end()) {
+                    st = &it->second;
+                }
+                if (st != nullptr) {
+                    vi.bitLockerListedByProvider = true;
+                    vi.bitLockerProtectionStatus = st->protectionStatus;
+                    // ProtectionStatus: 0=Off, 1=On, 2=Unknown. Suspended / in-progress encryption can report
+                    // ProtectionStatus=0 while EncryptionMethod!=0 or ConversionStatus!=0 (not FullyDecrypted):
+                    // those still contain encrypted sectors and must keep raw VBR writes blocked.
+                    const bool encryptedOrConverting =
+                        (st->encryptionMethod && *st->encryptionMethod != 0) ||
+                        (st->conversionStatus && *st->conversionStatus != 0);
+                    if (st->protectionStatus == 1 || encryptedOrConverting) {
+                        vi.snapshot.bitLockerStatusKnown = true;
+                        vi.snapshot.bitLockerProtected = true;
+                    } else if (st->protectionStatus == 0) {
+                        vi.snapshot.bitLockerStatusKnown = true;
+                        vi.snapshot.bitLockerProtected = false;
+                    } else {
                         vi.snapshot.bitLockerStatusKnown = false;
+                        vi.snapshot.bitLockerProtected = true;
                     }
                 } else {
                     vi.snapshot.bitLockerStatusKnown = false;
+                    vi.snapshot.bitLockerProtected = false;
                 }
             } else if (fvePresent) {
                 vi.snapshot.bitLockerStatusKnown = false;
@@ -711,9 +855,15 @@ std::vector<VolumeInspection> InspectVolumes(std::vector<std::string>& warnings)
             vi.blockReason = "hosts a paging file; volume cannot be locked while Windows is running";
         } else if (!vi.snapshot.bitLockerStatusKnown || vi.snapshot.bitLockerProtected) {
             vi.support = SupportStatus::NotSupportedOnPlatform;
-            vi.blockReason = vi.snapshot.bitLockerProtected
-                ? "BitLocker / device encryption active or suspended: refuse raw VBR writes"
-                : "BitLocker protection state unknown (fvevol present but WMI unreadable): refusing raw VBR write";
+            if (vi.snapshot.bitLockerProtected) {
+                vi.blockReason = "BitLocker / device encryption active, suspended or conversion in progress: refuse raw VBR writes";
+            } else if (bitlockerKnownGlobally && !vi.bitLockerListedByProvider) {
+                vi.blockReason = "volume not listed by Win32_EncryptableVolume (" +
+                                 std::to_string(bitlockerRowCount) +
+                                 " WMI rows; virtual/third-party-encrypted volume type or provider omission): refusing raw VBR write";
+            } else {
+                vi.blockReason = "BitLocker protection state unknown (fvevol present but WMI unreadable): refusing raw VBR write";
+            }
         } else if (!vi.snapshot.bootSectorCaptured || !vi.bootInfo) {
             vi.support = SupportStatus::NotSupportedOnPlatform;
             vi.blockReason = "unrecognised or unreadable NTFS/FAT/exFAT boot sector (RAW/ReFS/other FS excluded)";

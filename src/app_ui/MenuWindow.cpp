@@ -107,7 +107,10 @@ std::string RegistryValueShort(const RegistrySnapshot& snap) {
 std::string BlockReasonRu(std::string_view detail) {
     if (detail.empty()) return {};
     if (detail.find("BitLocker / device encryption") != std::string_view::npos) {
-        return "BitLocker / шифрование на томе — сырой VBR не перезаписываем";
+        return "BitLocker / шифрование активно, приостановлено или идёт конвертация — VBR не трогаем";
+    }
+    if (detail.find("volume not listed by Win32_EncryptableVolume") != std::string_view::npos) {
+        return "WMI BitLocker не возвращает этот том (виртуальный / сторонний драйвер / тип тома) — безопасный пропуск VBR";
     }
     if (detail.find("BitLocker protection state unknown") != std::string_view::npos) {
         return "Статус BitLocker не прочитан (fvevol / WMI) — безопасный пропуск VBR";
@@ -1143,7 +1146,15 @@ void MenuWindow::DrawCurrentIdsPanel() {
                     ? "<недоступен>"
                     : (FormatVolumeSerial32(v.snapshot.serial32) + " (" + v.snapshot.fileSystem + ")");
                 if (v.snapshot.bitLockerStatusKnown && v.snapshot.bitLockerProtected) {
-                    val += " [BitLocker]";
+                    val += " [BitLocker";
+                    if (v.bitLockerProtectionStatus) {
+                        val += " PS=" + std::to_string(*v.bitLockerProtectionStatus);
+                    }
+                    val += "]";
+                } else if (v.bitLockerListedByProvider && v.bitLockerProtectionStatus) {
+                    val += " [WMI PS=" + std::to_string(*v.bitLockerProtectionStatus) + "]";
+                } else if (!v.snapshot.bitLockerStatusKnown && !v.snapshot.isSystemVolume) {
+                    val += " [WMI: статус неизвестен / том не в списке]";
                 }
                 if (v.support != SupportStatus::Supported && !v.blockReason.empty()) {
                     val += " — " + BlockReasonRu(v.blockReason);

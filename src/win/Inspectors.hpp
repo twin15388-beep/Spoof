@@ -51,6 +51,8 @@ struct VolumeInspection {
     std::vector<uint32_t> diskNumbers;
     SupportStatus support = SupportStatus::Supported;
     std::string blockReason; // empty when serial patch is permitted
+    bool bitLockerListedByProvider = false;
+    std::optional<uint32_t> bitLockerProtectionStatus;
 };
 
 struct FullInspection {
