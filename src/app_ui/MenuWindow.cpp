@@ -136,6 +136,44 @@ void CopyButton(const char* id, const std::string& text) {
     ImGui::PopID();
 }
 
+const char* TargetShortRu(CleanupTarget t) {
+    switch (t) {
+    case CleanupTarget::UserTemp: return "Temp";
+    case CleanupTarget::WindowsTemp: return "WinTemp";
+    case CleanupTarget::RecentJumpLists: return "Recent";
+    case CleanupTarget::Prefetch: return "Prefetch";
+    case CleanupTarget::ExplorerMru: return "MRU";
+    case CleanupTarget::WerReports: return "WER";
+    case CleanupTarget::RecycleBin: return "Корзина";
+    }
+    return "";
+}
+
+std::string CleanupShortSummaryRu(const CleanupSelection& sel) {
+    if (!sel.Any()) return "категории не выбраны";
+    std::string s;
+    for (const auto t : AllCleanupTargets()) {
+        if (!sel.Enabled(t)) continue;
+        if (!s.empty()) s += " · ";
+        s += TargetShortRu(t);
+    }
+    return s;
+}
+
+StepLog MakeCleanupItemLog(const CleanupItemResult& it) {
+    StepLog lg;
+    lg.stepId = "cleanup." + std::string(ToString(it.target));
+    lg.category = "cleanup";
+    lg.phase = (it.failed > 0 || !it.errors.empty()) ? StepPhase::Failed : StepPhase::Verified;
+    std::string msg = std::string(CleanupTargetLabelRu(it.target)) + ": удалено " +
+                      std::to_string(it.deletedFiles) + " (" + FormatBytesHuman(it.deletedBytes) + ")";
+    if (it.skippedLocked > 0) msg += ", занято " + std::to_string(it.skippedLocked);
+    if (it.skippedReparse > 0) msg += ", reparse пропущено " + std::to_string(it.skippedReparse);
+    if (it.failed > 0) msg += ", ошибок " + std::to_string(it.failed);
+    lg.message = std::move(msg);
+    return lg;
+}
+
 } // namespace
 
 void MenuWindow::LoadFonts() {
@@ -233,6 +271,7 @@ bool MenuWindow::Initialize(D3D11Context& d3d, const std::filesystem::path& conf
     }
     imguiInitialized_ = true;
 
+    cleanupDescs_ = win::TraceCleaner::DescribeTargets();
     ReloadConfiguration();
     RefreshMachineAndStore();
     LoadSelectedProfileForEdit();
@@ -395,9 +434,12 @@ void MenuWindow::StartConfirmedAction(PendingConfirm action) {
 
     const auto cfgDir = config_.configDir;
     const auto catalog = config_.catalog;
+    const bool runCleanupAfter = (action == PendingConfirm::Apply) && cleanAfterApply_ && cleanupSel_.Any();
+    const CleanupSelection postSel = cleanupSel_;
     if (worker_.joinable()) worker_.join();
-    worker_ = std::thread([this, action, target, cfgDir, catalog, opts]() mutable {
+    worker_ = std::thread([this, action, target, cfgDir, catalog, opts, runCleanupAfter, postSel]() mutable {
         TransactionReport report;
+        std::optional<CleanupReport> postCleanup;
         if (action == PendingConfirm::Apply) {
             auto bundle = win::TransactionEngine::LoadAndMaterializeProfile(target, cfgDir, catalog);
             if (!bundle.result.profile) {
@@ -408,6 +450,25 @@ void MenuWindow::StartConfirmedAction(PendingConfirm action) {
                 }
             } else {
                 report = win::TransactionEngine::ApplyMaterialized(*bundle.result.profile, catalog, opts);
+            }
+            if (runCleanupAfter) {
+                if (report.outcome == TransactionOutcome::Success ||
+                    report.outcome == TransactionOutcome::SuccessPendingReboot) {
+                    {
+                        std::scoped_lock lock(mutex_);
+                        liveSteps_.push_back(StepLog{"cleanup.after_apply", "cleanup", StepPhase::Applying,
+                            "Смена ID завершена — очистка выбранных следов...", std::nullopt, false});
+                    }
+                    postCleanup = win::TraceCleaner::Execute(postSel, [this](const CleanupItemResult& it) {
+                        auto lg = MakeCleanupItemLog(it);
+                        std::scoped_lock lock(mutex_);
+                        liveSteps_.push_back(std::move(lg));
+                    });
+                } else {
+                    std::scoped_lock lock(mutex_);
+                    liveSteps_.push_back(StepLog{"cleanup.after_apply", "cleanup", StepPhase::SkippedUnsupported,
+                        "Очистка пропущена: смена ID не применена (отказ предпроверки или откат).", std::nullopt, false});
+                }
             }
         } else if (action == PendingConfirm::Restore) {
             report = win::TransactionEngine::Restore(target, opts);
@@ -429,11 +490,64 @@ void MenuWindow::StartConfirmedAction(PendingConfirm action) {
         const bool needsReboot = report.rebootRequired;
         {
             std::scoped_lock lock(mutex_);
+            if (postCleanup) RecordCleanupLocked(*postCleanup, "cleanup.done");
             lastReport_ = report;
             statusLine_ = MakeJobStatus(report);
+            if (postCleanup) statusLine_ += " | " + postCleanup->summary;
             if (needsReboot) confirmRebootBannerDismissed_ = false;
         }
         completedJobKind_.store(2);
+        busy_.store(false);
+    });
+}
+
+void MenuWindow::RecordCleanupLocked(const CleanupReport& report, const char* prefix) {
+    lastCleanup_ = report;
+    StepLog lg;
+    lg.stepId = prefix;
+    lg.category = "cleanup";
+    lg.phase = (report.ok && report.logError.empty()) ? StepPhase::Verified : StepPhase::Failed;
+    lg.message = report.summary;
+    if (!report.logPath.empty()) lg.message += " Отчёт: " + report.logPath;
+    liveSteps_.push_back(std::move(lg));
+}
+
+void MenuWindow::StartCleanupJob(bool dryRun) {
+    if (busy_.exchange(true)) return;
+    SetWindowCloseBlocked(true);
+    activeTab_ = 0;
+    const CleanupSelection sel = cleanupSel_;
+    if (!dryRun) {
+        liveSteps_.clear();
+        liveSteps_.push_back(StepLog{"cleanup.start", "cleanup", StepPhase::Applying,
+            "Очистка выбранных следов (занятые файлы и защищённые пути пропускаются)...", std::nullopt, false});
+    }
+    statusLine_ = dryRun ? "Сканирование следов: подсчёт файлов и объёма (ничего не удаляется)..."
+                         : "Очистка следов: Temp / Recent / Prefetch / история Проводника...";
+
+    if (worker_.joinable()) worker_.join();
+    worker_ = std::thread([this, dryRun, sel]() {
+        CleanupReport report;
+        if (dryRun) {
+            report = win::TraceCleaner::Scan(sel);
+        } else {
+            report = win::TraceCleaner::Execute(sel, [this](const CleanupItemResult& it) {
+                auto lg = MakeCleanupItemLog(it);
+                std::scoped_lock lock(mutex_);
+                liveSteps_.push_back(std::move(lg));
+            });
+        }
+        {
+            std::scoped_lock lock(mutex_);
+            if (dryRun) {
+                cleanupScan_ = report;
+                statusLine_ = report.summary;
+            } else {
+                RecordCleanupLocked(report, "cleanup.done");
+                statusLine_ = report.summary;
+            }
+        }
+        completedJobKind_.store(dryRun ? 3 : 4);
         busy_.store(false);
     });
 }
@@ -739,6 +853,36 @@ void MenuWindow::DrawHeaderAndActions() {
     }
 
     ImGui::EndDisabled(); // busy || !config_.ok
+
+    DrawCleanupStrip();
+}
+
+void MenuWindow::DrawCleanupStrip() {
+    const bool busy = busy_.load();
+    if (ImGui::BeginChild("##cleanup_strip", ImVec2(0, 38), true)) {
+        ImGui::BeginDisabled(busy);
+        ImGui::Checkbox("Чистить следы после Spoof", &cleanAfterApply_);
+        ImGui::SameLine(0.0f, 12.0f);
+        const std::string summary = CleanupShortSummaryRu(cleanupSel_);
+        ImGui::TextDisabled("%s", summary.c_str());
+        ImGui::EndDisabled();
+
+        const float btnW = 235.0f;
+        const float rightX = ImGui::GetWindowContentRegionMax().x - btnW + ImGui::GetStyle().WindowPadding.x;
+        if (rightX > ImGui::GetCursorPosX() + 8.0f) {
+            ImGui::SameLine(rightX);
+        } else {
+            ImGui::SameLine();
+        }
+        ImGui::BeginDisabled(busy);
+        if (ImGui::Button("Очистка Temp / Recent / Prefetch...", ImVec2(btnW, 0))) {
+            cleanupDescs_ = win::TraceCleaner::DescribeTargets();
+            showCleanupModal_ = true;
+            ImGui::OpenPopup("Очистка следов Windows");
+        }
+        ImGui::EndDisabled();
+    }
+    ImGui::EndChild();
 }
 
 void MenuWindow::DrawLogPanel() {
@@ -757,6 +901,27 @@ void MenuWindow::DrawLogPanel() {
             if (!lastReport_->restorePointDir.empty()) {
                 ImGui::TextDisabled("Бэкап: %s", lastReport_->restorePointDir.c_str());
                 CopyButton("rp_path", lastReport_->restorePointDir);
+            }
+        }
+        ImGui::EndChild();
+        ImGui::PopStyleColor();
+    }
+
+    if (lastCleanup_) {
+        const ImVec4 col = (lastCleanup_->ok && lastCleanup_->logError.empty()) ? kBlue : kAmber;
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.09f, 0.12f, 0.16f, 1.0f));
+        if (ImGui::BeginChild("##cleanup_card", ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY)) {
+            ImGui::TextColored(col, "Очистка следов%s", lastCleanup_->dryRun ? " (только скан)" : "");
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Настроить / подробнее...")) {
+                cleanupDescs_ = win::TraceCleaner::DescribeTargets();
+                showCleanupModal_ = true;
+                ImGui::OpenPopup("Очистка следов Windows");
+            }
+            ImGui::TextWrapped("%s", lastCleanup_->summary.c_str());
+            if (!lastCleanup_->logPath.empty()) {
+                ImGui::TextDisabled("Отчёт: %s", lastCleanup_->logPath.c_str());
+                CopyButton("cln_path", lastCleanup_->logPath);
             }
         }
         ImGui::EndChild();
@@ -821,8 +986,10 @@ void MenuWindow::DrawLogPanel() {
         ImGui::BulletText("1. Выбери профиль (по умолчанию — Стандартный).");
         ImGui::BulletText("2. Нажми «ПЛАН», чтобы увидеть, что именно поменяется (ничего не записывается).");
         ImGui::BulletText("3. Нажми «ПРИМЕНИТЬ (SPOOF)» — сначала создастся бэкап, затем применятся ID.");
-        ImGui::BulletText("4. Кнопка «ВЕРНУТЬ ОРИГИНАЛЫ» откатит всё обратно из бэкапа.");
+        ImGui::BulletText("4. Кнопка «ВЕРНУТЬ ОРИГИНАЛЫ» откатит все ID обратно из бэкапа.");
+        ImGui::BulletText("5. «Чистить следы после Spoof» — Temp, Recent, Prefetch (*.pf) и историю Проводника (необратимо).");
         ImGui::Spacing();
+        ImGui::TextDisabled("«Стандартный» не трогает ProductId / SusClientId / имя ПК — они включены в профиле «Полный QA».");
         ImGui::TextDisabled("Если меняешь серийник диска D:, запускай программу с диска C: и закрой окна Проводника на D:.");
     }
 
@@ -939,6 +1106,26 @@ void MenuWindow::DrawSupportPanel() {
             ImGui::TextColored(kGreen, "• MAC-адрес физических адаптеров — только если драйвер принял override (проверяется чтением)");
             ImGui::TextColored(kGreen, "• Серийники несистемных томов NTFS / FAT / exFAT (кроме системного C: и BitLocker)");
             ImGui::TextColored(kAmber, "• Имя ПК (ComputerName) — вступает в силу после перезагрузки");
+            ImGui::Spacing();
+            ImGui::TextWrapped("Разница профилей: «Стандартный» меняет MachineGuid, HwProfileGuid, SQM, MAC и несистемные тома. "
+                               "«Полный QA» дополнительно включает ProductId, SusClientId и имя ПК (перезагрузка).");
+        }
+        if (ImGui::CollapsingHeader("Очистка следов (Temp / Recent / Prefetch / MRU)", ImGuiTreeNodeFlags_DefaultOpen)) {
+            ImGui::TextWrapped("Запускается кнопкой «Очистка Temp / Recent / Prefetch...» (есть предварительный подсчёт) "
+                               "или автоматически после успешного Spoof, если включена галочка.");
+            ImGui::TextColored(kAmber, "• Удалённые временные файлы НЕ восстанавливаются из бэкапа (в отличие от ID).");
+            ImGui::TextColored(kGreen, "• Temp пользователя, Windows\\Temp, Recent + Jump Lists (SHAddToRecentDocs + файлы), Prefetch только *.pf");
+            ImGui::TextColored(kGreen, "• HKCU Explorer MRU: RecentDocs, RunMRU, TypedPaths, WordWheelQuery, ComDlg32");
+            ImGui::TextDisabled("• WER и Корзина — только при явном включении (по умолчанию выключены).");
+            ImGui::TextDisabled("• Защищено: %%ProgramData%%\\Spoof (бэкапы/WAL/отчёты), папка .exe, config, junction/symlink, занятые файлы.");
+            ImGui::TextDisabled("• Не делается: SysMain не отключается, explorer.exe не убивается, Event Log / Defender / USBSTOR / Enum / игры не трогаются.");
+            ImGui::TextDisabled("• JSON-отчёт каждой очистки: %%ProgramData%%\\Spoof\\CleanupLogs\\cleanup_<UTC>.json");
+            for (const char* sid : {"R-CLN-01", "R-CLN-02", "R-CLN-03", "R-CLN-04", "R-CLN-05", "R-CLN-06"}) {
+                if (const auto* src = config_.catalog.FindSource(sid)) {
+                    ImGui::BulletText("%s: %s", src->id.c_str(), src->title.c_str());
+                    CopyButton(src->id.c_str(), src->url);
+                }
+            }
         }
         if (ImGui::CollapsingHeader("Что НЕ меняется без драйвера ядра / прошивки", ImGuiTreeNodeFlags_DefaultOpen)) {
             ImGui::TextColored(kPurple, "• SMBIOS (UUID материнской платы, серийники BIOS/плат/ОЗУ) — только чтение");
@@ -946,7 +1133,9 @@ void MenuWindow::DrawSupportPanel() {
             ImGui::TextColored(kPurple, "• GPU LUID / PCI ID — только чтение");
             ImGui::TextColored(kMuted, "• CHID / HKLM\\HARDWARE (пересоздаются из SMBIOS при загрузке), UEFI NVRAM, EDID монитора, TPM EK");
         }
-        if (ImGui::CollapsingHeader("Источники и рецепты проверки (46 ссылок)")) {
+        const std::string sourcesHeader = "Источники и рецепты проверки (" +
+                                          std::to_string(config_.catalog.sources.size()) + " ссылки)";
+        if (ImGui::CollapsingHeader(sourcesHeader.c_str())) {
             for (const auto& e : config_.catalog.entries) {
                 ImGui::TextColored(SupportColor(e.defaultSupport), "[%s]", SupportLabelRu(e.defaultSupport));
                 ImGui::SameLine();
@@ -984,8 +1173,17 @@ void MenuWindow::DrawConfirmModal() {
             ImGui::BulletText("Оригиналы сохранятся в защищённый бэкап ДО любых изменений.");
             ImGui::BulletText("Сеть кратковременно отключится на несколько секунд (перезапуск адаптера).");
             ImGui::BulletText("Несистемные диски будут заблокированы — закрой на них Проводник и программы.");
-            ImGui::BulletText("При любой ошибке шаги автоматически откатываются назад.");
+            ImGui::BulletText("При любой ошибке шаги ID автоматически откатываются назад.");
             ImGui::BulletText("SMBIOS / серийники SSD / TPM / EDID / EFI не изменяются (только бэкап).");
+            if (cleanAfterApply_ && cleanupSel_.Any()) {
+                ImGui::Spacing();
+                ImGui::TextColored(kAmber, "После успешной смены ID: очистка (%s)",
+                                   CleanupShortSummaryRu(cleanupSel_).c_str());
+                ImGui::BulletText("Удалённые временные файлы безвозвратны (бэкапы Spoof и папка программы защищены).");
+                if (cleanupSel_.recycleBin) {
+                    ImGui::TextColored(kRed, "Включена Корзина: файлы в Корзине будут удалены навсегда!");
+                }
+            }
         } else if (confirmAction_ == PendingConfirm::Restore) {
             ImGui::TextColored(kAmber, "Вернуть оригинальные значения?");
             ImGui::Separator();
@@ -1019,6 +1217,17 @@ void MenuWindow::DrawConfirmModal() {
             ImGui::Separator();
             ImGui::TextWrapped("Сохрани открытые документы. Перезагрузка начнётся через 5 секунд.\n"
                                "Отменить в консоли до перезагрузки: shutdown /a");
+        } else if (confirmAction_ == PendingConfirm::Cleanup) {
+            ImGui::TextColored(kAmber, "Очистить выбранные следы Windows?");
+            ImGui::Separator();
+            ImGui::TextWrapped("Категории: %s", CleanupShortSummaryRu(cleanupSel_).c_str());
+            ImGui::BulletText("Удаление необратимо: временные файлы НЕ попадают в бэкап Spoof.");
+            ImGui::BulletText("Занятые файлы, junction/symlink, бэкапы Spoof и папка программы пропускаются.");
+            ImGui::BulletText("Служба SysMain, журналы событий Windows, Defender и игры не затрагиваются.");
+            ImGui::BulletText("Отчёт сохранится в %%ProgramData%%\\Spoof\\CleanupLogs.");
+            if (cleanupSel_.recycleBin) {
+                ImGui::TextColored(kRed, "ВНИМАНИЕ: включена Корзина — её содержимое будет уничтожено навсегда!");
+            }
         }
 
         ImGui::Spacing();
@@ -1027,21 +1236,35 @@ void MenuWindow::DrawConfirmModal() {
         else if (confirmAction_ == PendingConfirm::Restore) okLabel = "Вернуть оригиналы";
         else if (confirmAction_ == PendingConfirm::Recover) okLabel = "Восстановить";
         else if (confirmAction_ == PendingConfirm::Reboot) okLabel = "Перезагрузить";
+        else if (confirmAction_ == PendingConfirm::Cleanup) okLabel = "Очистить безвозвратно";
 
-        if (ImGui::Button(okLabel, ImVec2(180, 34))) {
+        const float okW = (confirmAction_ == PendingConfirm::Cleanup) ? 210.0f : 180.0f;
+        if (ImGui::Button(okLabel, ImVec2(okW, 34))) {
             const auto action = confirmAction_;
             confirmAction_ = PendingConfirm::None;
             ImGui::CloseCurrentPopup();
             if (action == PendingConfirm::Reboot) {
                 ExecuteReboot();
+            } else if (action == PendingConfirm::Cleanup) {
+                StartCleanupJob(false);
             } else {
                 StartConfirmedAction(action);
+            }
+            if (reopenCleanupModal_) {
+                reopenCleanupModal_ = false;
+                showCleanupModal_ = true;
+                ImGui::OpenPopup("Очистка следов Windows");
             }
         }
         ImGui::SameLine();
         if (ImGui::Button("Отмена", ImVec2(140, 34))) {
             confirmAction_ = PendingConfirm::None;
             ImGui::CloseCurrentPopup();
+            if (reopenCleanupModal_) {
+                reopenCleanupModal_ = false;
+                showCleanupModal_ = true;
+                ImGui::OpenPopup("Очистка следов Windows");
+            }
         }
         ImGui::EndPopup();
     }
@@ -1074,6 +1297,156 @@ void MenuWindow::DrawConfirmModal() {
         }
         ImGui::InputTextMultiline("##json_view", rawJsonText_.data(), rawJsonText_.size() + 1,
                                   ImVec2(760, 420), ImGuiInputTextFlags_ReadOnly);
+        ImGui::EndPopup();
+    }
+}
+
+void MenuWindow::DrawCleanupModal() {
+    if (showCleanupModal_ && !ImGui::IsPopupOpen("Очистка следов Windows")) {
+        ImGui::OpenPopup("Очистка следов Windows");
+    }
+    ImGui::SetNextWindowSizeConstraints(ImVec2(780.0f, 0.0f), ImVec2(960.0f, 760.0f));
+    if (ImGui::BeginPopupModal("Очистка следов Windows", &showCleanupModal_, ImGuiWindowFlags_AlwaysAutoResize)) {
+        const bool busy = busy_.load();
+        ImGui::TextColored(kAmber, "Удалённые временные файлы НЕ восстанавливаются из бэкапа.");
+        ImGui::TextWrapped("Сначала нажми «Посчитать», чтобы увидеть объём. Бэкапы Spoof (%%ProgramData%%\\Spoof), папка программы, "
+                           "junction/symlink и занятые файлы пропускаются. SysMain и журналы событий не трогаются.");
+        ImGui::Spacing();
+
+        ImGui::BeginDisabled(busy);
+        if (ImGui::SmallButton("Стандартный набор")) {
+            cleanupSel_ = CleanupSelection::Default();
+            cleanupScan_.reset();
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Снять все")) {
+            cleanupSel_ = CleanupSelection::None();
+            cleanupScan_.reset();
+        }
+        ImGui::SameLine();
+        ImGui::Checkbox("Выполнять после успешного Spoof", &cleanAfterApply_);
+        ImGui::EndDisabled();
+        ImGui::Separator();
+
+        if (cleanupDescs_.empty()) cleanupDescs_ = win::TraceCleaner::DescribeTargets();
+        ImGui::BeginDisabled(busy);
+        for (const auto& d : cleanupDescs_) {
+            bool enabled = cleanupSel_.Enabled(d.target);
+            ImGui::PushID(static_cast<int>(d.target));
+            const bool risky = (d.target == CleanupTarget::RecycleBin);
+            if (risky) ImGui::PushStyleColor(ImGuiCol_Text, enabled ? kRed : kAmber);
+            if (ImGui::Checkbox(d.labelRu.c_str(), &enabled)) {
+                cleanupSel_.Set(d.target, enabled);
+                cleanupScan_.reset();
+            }
+            if (risky) ImGui::PopStyleColor();
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%s", d.hintRu.c_str());
+            }
+            std::string paths;
+            for (const auto& p : d.resolvedPaths) {
+                if (!paths.empty()) paths += " ; ";
+                paths += p;
+            }
+            ImGui::TextDisabled("    %s", paths.c_str());
+            ImGui::PopID();
+        }
+        ImGui::EndDisabled();
+
+        // Show the latest view (scan or executed run) by ISO-8601 UTC timestamp.
+        const CleanupReport* view = nullptr;
+        if (cleanupScan_ && lastCleanup_) {
+            view = (lastCleanup_->createdUtc >= cleanupScan_->createdUtc) ? &*lastCleanup_ : &*cleanupScan_;
+        } else if (lastCleanup_) {
+            view = &*lastCleanup_;
+        } else if (cleanupScan_) {
+            view = &*cleanupScan_;
+        }
+
+        ImGui::Separator();
+        if (busy) {
+            ImGui::TextColored(kBlue, "Выполняется... закрытие окна временно заблокировано.");
+        } else if (view) {
+            ImGui::TextColored(view->dryRun ? kGreen : (view->ok ? kBlue : kAmber), "%s", view->summary.c_str());
+            if (ImGui::BeginTable("##cleanup_results", 6,
+                                  ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY,
+                                  ImVec2(0, 165))) {
+                ImGui::TableSetupColumn("Категория", ImGuiTableColumnFlags_WidthFixed, 215);
+                ImGui::TableSetupColumn("Найдено", ImGuiTableColumnFlags_WidthFixed, 85);
+                ImGui::TableSetupColumn("Объём", ImGuiTableColumnFlags_WidthFixed, 90);
+                ImGui::TableSetupColumn("Удалено", ImGuiTableColumnFlags_WidthFixed, 95);
+                ImGui::TableSetupColumn("Занято", ImGuiTableColumnFlags_WidthFixed, 75);
+                ImGui::TableSetupColumn("Ошибки", ImGuiTableColumnFlags_WidthStretch);
+                ImGui::TableHeadersRow();
+                for (const auto& it : view->items) {
+                    ImGui::TableNextRow();
+                    ImGui::TableSetColumnIndex(0);
+                    ImGui::TextUnformatted(std::string(CleanupTargetLabelRu(it.target)).c_str());
+                    if (!it.rootDisplay.empty() && ImGui::IsItemHovered()) {
+                        ImGui::SetTooltip("%s\n%s", it.rootDisplay.c_str(), it.note.c_str());
+                    }
+                    ImGui::TableSetColumnIndex(1);
+                    ImGui::Text("%llu", static_cast<unsigned long long>(it.candidateFiles));
+                    ImGui::TableSetColumnIndex(2);
+                    ImGui::TextUnformatted(FormatBytesHuman(it.candidateBytes).c_str());
+                    ImGui::TableSetColumnIndex(3);
+                    if (view->dryRun) ImGui::TextDisabled("—");
+                    else ImGui::Text("%llu (%s)", static_cast<unsigned long long>(it.deletedFiles),
+                                     FormatBytesHuman(it.deletedBytes).c_str());
+                    ImGui::TableSetColumnIndex(4);
+                    ImGui::Text("%llu", static_cast<unsigned long long>(it.skippedLocked));
+                    ImGui::TableSetColumnIndex(5);
+                    if (it.failed > 0 || !it.errors.empty()) {
+                        ImGui::TextColored(kRed, "%llu", static_cast<unsigned long long>(it.failed));
+                        if (ImGui::IsItemHovered() && !it.errors.empty()) {
+                            ImGui::SetTooltip("%s", it.errors.front().c_str());
+                        }
+                    } else {
+                        ImGui::TextDisabled("0");
+                    }
+                }
+                ImGui::EndTable();
+            }
+        } else {
+            ImGui::TextDisabled("Сканирование ещё не запускалось — ничего не удалено.");
+        }
+
+        ImGui::Spacing();
+        ImGui::BeginDisabled(busy || !cleanupSel_.Any());
+        if (ImGui::Button("1. Посчитать (без удаления)", ImVec2(220, 32))) {
+            StartCleanupJob(true);
+        }
+        ImGui::SameLine();
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.50f, 0.28f, 0.08f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.65f, 0.38f, 0.12f, 1.0f));
+        if (ImGui::Button("2. Очистить выбранное...", ImVec2(220, 32))) {
+            reopenCleanupModal_ = true;
+            showCleanupModal_ = false;
+            ImGui::CloseCurrentPopup();
+            confirmAction_ = PendingConfirm::Cleanup;
+            ImGui::OpenPopup("Подтверждение");
+        }
+        ImGui::PopStyleColor(2);
+        ImGui::EndDisabled();
+
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Папка отчётов")) {
+            win::WinError lerr;
+            if (const auto dir = win::TraceCleaner::CleanupLogsRoot(lerr, false)) {
+                if (::GetFileAttributesW(dir->c_str()) != INVALID_FILE_ATTRIBUTES) {
+                    ::ShellExecuteW(nullptr, L"open", dir->c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                } else {
+                    statusLine_ = "Отчётов очистки пока нет (папка создастся после первой очистки).";
+                }
+            }
+        }
+        ImGui::SameLine();
+        ImGui::BeginDisabled(busy);
+        if (ImGui::Button("Закрыть", ImVec2(110, 32))) {
+            showCleanupModal_ = false;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndDisabled();
         ImGui::EndPopup();
     }
 }
@@ -1120,6 +1493,7 @@ void MenuWindow::RenderFrame() {
                 }
             }
             ImGui::EndChild();
+            DrawCleanupModal();
             DrawConfirmModal();
         }
     }

@@ -6,8 +6,10 @@
 #include "../win/FileJournal.hpp"
 #include "../win/Inspectors.hpp"
 #include "../win/Mutators.hpp"
+#include "../win/TraceCleaner.hpp"
 #include "../win/TransactionEngine.hpp"
 #include "spoof/Profile.hpp"
+#include "spoof/TraceCleanup.hpp"
 
 #include <atomic>
 #include <filesystem>
@@ -27,7 +29,8 @@ enum class PendingConfirm {
     Apply,
     Restore,
     Recover,
-    Reboot
+    Reboot,
+    Cleanup
 };
 
 class MenuWindow {
@@ -48,6 +51,8 @@ private:
     void RefreshMachineAndStore();
     void StartPreview();
     void StartConfirmedAction(PendingConfirm action);
+    void StartCleanupJob(bool dryRun);
+    void RecordCleanupLocked(const CleanupReport& report, const char* prefix);
     void ExportReportJson();
     void ExecuteReboot();
 
@@ -57,10 +62,12 @@ private:
     void SelectNewestRestorableBackup();
 
     void DrawHeaderAndActions();
+    void DrawCleanupStrip();
     void DrawLogPanel();
     void DrawCurrentIdsPanel();
     void DrawSupportPanel();
     void DrawConfirmModal();
+    void DrawCleanupModal();
     void PumpWorkerResults();
     void LoadSelectedProfileForEdit();
     void LoadFonts();
@@ -101,9 +108,18 @@ private:
     bool showPreflightErrorsModal_ = false;
     std::string rawJsonText_;
 
+    // Optional trace cleanup (separate from restorable ID transactions; deleted temp files are irreversible).
+    CleanupSelection cleanupSel_ = CleanupSelection::Default();
+    bool cleanAfterApply_ = true;
+    bool showCleanupModal_ = false;
+    bool reopenCleanupModal_ = false;
+    std::vector<win::CleanupTargetDescription> cleanupDescs_;
+    std::optional<CleanupReport> cleanupScan_;
+    std::optional<CleanupReport> lastCleanup_;
+
     PendingConfirm confirmAction_ = PendingConfirm::None;
     std::atomic<bool> busy_{false};
-    std::atomic<int> completedJobKind_{0}; // 0=none, 1=preview, 2=transaction
+    std::atomic<int> completedJobKind_{0}; // 0=none, 1=preview, 2=transaction, 3=cleanup scan, 4=cleanup run
     std::thread worker_;
 };
 

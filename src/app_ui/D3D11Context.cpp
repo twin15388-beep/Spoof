@@ -35,7 +35,7 @@ LRESULT D3D11Context::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_GETMINMAXINFO: {
         auto* mmi = reinterpret_cast<MINMAXINFO*>(lParam);
         mmi->ptMinTrackSize.x = 920;
-        mmi->ptMinTrackSize.y = 640;
+        mmi->ptMinTrackSize.y = 680;
         return 0;
     }
     case WM_SIZE:

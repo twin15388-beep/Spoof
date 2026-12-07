@@ -2,12 +2,13 @@
 
 A standalone, elevated C++20 utility for managing and auditing Windows hardware/software identifiers through documented Windows APIs and registry paths — intended for personal privacy, reverse-engineering and anti-fraud/launcher QA consistency testing, malware/forensics labs, and compatibility testing.
 
-- **UI:** `SpoofUi.exe` — Dear ImGui on Win32 + D3D11 (**standalone desktop window**, never an overlay or injected DLL) with two visually and logically separated atomic actions: **Apply profile** and **Restore originals**.
-- **CLI:** `SpoofCli.exe` — headless inspection, validation, apply, restore, export, and crash recovery for automation.
-- **Durable backups:** every original value is captured with exact type/bytes under `%ProgramData%\Spoof\RestorePoints` (Administrators/SYSTEM-only DACL, SHA-256-verified manifest + write-ahead journal) **before** any mutation. Failed steps roll back automatically in strict reverse order with readback verification; interrupted transactions are recoverable after process crash or reboot.
-- **Hard scope boundary:** kernel-gated / firmware / TPM identifiers are **inspected and backed up only**, marked `requires_kernel_driver` or `not_supported_on_this_platform` in the UI, preflight plan, and restore file. Spoof never installs a driver, disables security software, touches game files, injects into other processes, contacts online services at runtime, or weakens Secure Boot / TPM / BitLocker.
+- **UI:** `SpoofUi.exe` — Dear ImGui on Win32 + D3D11 (**standalone desktop window**, never an overlay or injected DLL) with a compact Russian 6-button layout (**План**, **Применить (Spoof)**, **Вернуть оригиналы**, **Текущие ID**, **Восстановление**, **Отчёт JSON**) and an optional trace-cleanup strip + dialog. Cyrillic UI text uses Segoe UI with Cyrillic/symbol glyph ranges.
+- **CLI:** `SpoofCli.exe` — headless inspection, validation, apply, restore, export, crash recovery, and trace cleanup (`--cleanup-scan` / `--cleanup`) for automation.
+- **Durable backups:** every original identifier value is captured with exact type/bytes under `%ProgramData%\Spoof\RestorePoints` (Administrators/SYSTEM-only DACL built via SDDL `ConvertStringSecurityDescriptorToSecurityDescriptorW`, SHA-256-verified manifest + write-ahead journal) **before** any mutation. Failed steps roll back automatically in strict reverse order with readback verification; interrupted transactions are recoverable after process crash or reboot.
+- **Optional trace cleanup (irreversible):** user Temp, `%WINDIR%\Temp`, Recent + Jump Lists (`SHAddToRecentDocs(NULL)` + `Recent` / `AutomaticDestinations` / `CustomDestinations`), `%WINDIR%\Prefetch\*.pf` only, and fixed HKCU Explorer MRU keys; WER queues and Recycle Bin are opt-in (off by default). Deleted temp files are **not** restorable; every run writes an Administrators/SYSTEM-only JSON audit log to `%ProgramData%\Spoof\CleanupLogs`.
+- **Hard scope boundary:** kernel-gated / firmware / TPM identifiers are **inspected and backed up only**, marked `requires_kernel_driver` or `not_supported_on_this_platform` in the UI, preflight plan, and restore file. Spoof never installs a driver, disables security software or `SysMain`, clears Windows Event Logs, touches game/anti-cheat files, kills `explorer.exe`, injects into other processes, contacts online services at runtime, or weakens Secure Boot / TPM / BitLocker.
 
-Full provenance, per-identifier evidence separation, 46 citations, and manual Procmon / ReClass.NET / WinDbg verification recipes: **[RESEARCH.md](RESEARCH.md)**.
+Full provenance, per-identifier evidence separation, 52 citations (46 identifier + 6 cleanup), and manual Procmon / ReClass.NET / WinDbg verification recipes: **[RESEARCH.md](RESEARCH.md)**.
 
 ---
 
@@ -95,20 +96,23 @@ Both executables embed `requireAdministrator` and `longPathAware` manifests (and
 
 ## 4. Using the ImGui menu (`SpoofUi.exe`)
 
-1. Launch `SpoofUi.exe` (UAC prompts for Administrator; unelevated launch exits with a clear error).
-2. Review the top status bar: OS build + UBR (`unset` is distinct from `0`), elevation, UEFI/Legacy mode, Secure Boot state, AD domain membership.
-3. If a prior run crashed or lost power mid-transaction, a red **INTERRUPTED OR PARTIAL TRANSACTION DETECTED** banner blocks new applies until you click **Recover now...** (or run `SpoofCli.exe --recover`).
-4. **Action 1 — Apply profile** (blue panel):
-   - Pick a profile (`privacy_standard` or `qa_launcher_full`) or enter a custom `.json` path.
-   - Click **Preview plan** (required before Apply): inspects live state, materializes random values, checks registry types / BitLocker / pending renames / stacked backups, and shows Original → Planned for every step.
-   - Click **Apply profile...** → **Confirm**. Backups hit disk before any write; matched NICs briefly restart; matched non-system volumes lock/dismount/remount. Live per-step outcomes stream into **Plan & Execution**.
-5. **Action 2 — Restore originals** (amber panel):
-   - Select a restore point (defaults to newest `Applied` / partial restore point) and click **Restore originals...** → **Confirm**.
-   - Reverts every mutated step in reverse order and verifies original bytes / active MAC / raw VBR.
-6. **Reboot banner:** computer rename (and NTFS VSN when Windows caches the old serial until reboot per Sysinternals VolumeID) raises an amber **REBOOT REQUIRED** banner with a copyable `shutdown /r /t 0` command (Spoof never force-reboots your machine).
-7. Tabs: **Plan & Execution** (plan table + live log + explicit outcome), **Current machine** (live read-only inspection + JSON export), **Support & provenance** (per-identifier support badges, verification status, copyable source URLs, manual recipes, and `platform_resolver.json` values).
+1. Copy `SpoofUi.exe`, `SpoofCli.exe`, and `config\` to a folder on `C:` (for example `C:\SpoofApp\`) and launch `SpoofUi.exe` as Administrator (UAC prompts; unelevated launch shows a Russian error explaining why elevation is required).
+2. Top bar: large state pill (`ГОТОВ` / `ВЫПОЛНЯЕТСЯ...` / `НУЖНО ВОССТАНОВЛЕНИЕ` / `НУЖНА ПЕРЕЗАГРУЗКА` / `ИЗМЕНЕНИЯ АКТИВНЫ` / `ОШИБКА ХРАНИЛИЩА`), OS build + UBR, computer name, elevation, UEFI mode (`GetFirmwareType`), Secure Boot state (`GetFirmwareEnvironmentVariableExW` under `SeSystemEnvironmentPrivilege`), and AD domain membership.
+3. **Profile bar:** choose **Стандартный (`privacy_standard`)** — MachineGuid, HwProfileGuid, SQM MachineId, physical MAC overrides where accepted by the driver, non-system volume serials — or **Полный QA (`qa_launcher_full`)**, which additionally enables `ProductId`, `SusClientId`, and `ComputerName` (reboot required). Custom JSON path, stacked-apply toggle, AD-rename toggle, and backup-folder shortcut live under **«Доп.»**.
+4. **Six main buttons:**
+   - **1. ПЛАН** — read-only preflight: materializes values, checks registry types / BitLocker / pending renames / store integrity, and shows «Сейчас → Станет» without modifying anything.
+   - **2. ПРИМЕНИТЬ (SPOOF)** — confirmation dialog → preflight under exclusive mutex → durable backup + WAL → verified writes (NICs briefly restart; non-system target volumes lock/dismount/remount; failed steps roll back in reverse order). Blocked with a clear error dialog if a previous preview found preflight errors.
+   - **3. ВЕРНУТЬ ОРИГИНАЛЫ** — enabled once a restorable (`Applied` / partial) SHA-256-verified restore point exists; reverts mutated steps in reverse order with readback / active-MAC / raw-VBR verification.
+   - **4. ТЕКУЩИЕ ID** — opens the live read-only table with copy buttons.
+   - **5. ВОССТАНОВЛЕНИЕ** — WAL crash/power-loss recovery (highlighted red when an interrupted or partial transaction is present).
+   - **6. ОТЧЁТ JSON** — writes `spoof_report.json` beside `SpoofUi.exe` and shows it for copying.
+5. **Trace cleanup strip** (under the six buttons):
+   - **«Чистить следы после Spoof»** runs the selected cleanup categories **only after a successful** apply (`Success` / `SuccessPendingReboot`); if apply is refused or rolls back, cleanup is skipped and logged as such.
+   - **«Очистка Temp / Recent / Prefetch...»** opens a dialog with per-category checkboxes, OS-resolved paths, **«1. Посчитать (без удаления)»** (read-only scan: file count + size per category), and **«2. Очистить выбранное...»** (explicit irreversible-deletion confirmation). `wer_reports` and `recycle_bin` are off by default; enabling Recycle Bin shows a red warning.
+6. **Reboot banner:** computer rename (and NTFS VSN when `GetVolumeInformationW` still reports the cached serial despite verified VBR bytes) raises an amber banner with **«Перезагрузить ПК...»** (confirmation + `shutdown /r /t 5`, cancellable via `shutdown /a`) or **«Позже»**.
+7. Bottom tabs: **Журнал и план** (outcome card, cleanup card + audit-log path, plan table, live step log), **Текущие ID** (live values + hardware/firmware inspect-only snapshots), **Что поддерживается** (honest user-mode vs kernel-gated boundary, cleanup rules, and all 52 copyable source URLs).
 
-Closing the window while a transaction is running is blocked until the bounded step completes so the WAL finishes cleanly.
+Closing the window while a transaction or cleanup is running is blocked until the bounded step completes so the WAL / audit log finishes cleanly.
 
 ---
 
@@ -124,14 +128,18 @@ Run from an **elevated** PowerShell / cmd in the output directory:
 .\SpoofCli.exe --validate privacy_standard
 .\SpoofCli.exe --apply privacy_standard              # interactive [y/N] confirmation
 .\SpoofCli.exe --apply qa_launcher_full --yes        # scripted apply
+.\SpoofCli.exe --apply qa_launcher_full --yes --cleanup-after-apply
 .\SpoofCli.exe --restore-points
 .\SpoofCli.exe --restore --yes                       # newest Applied restore point
 .\SpoofCli.exe --restore 20261206T... --yes          # exact ID or unambiguous prefix
 .\SpoofCli.exe --recover --yes
+.\SpoofCli.exe --cleanup-scan                        # dry run: counts + sizes only, deletes nothing
+.\SpoofCli.exe --cleanup --yes                       # default set: user_temp,windows_temp,recent_jumplists,prefetch,explorer_mru
+.\SpoofCli.exe --cleanup --targets user_temp,recent_jumplists,prefetch --yes --json cleanup.json
 .\SpoofCli.exe --export-restore <id> E:\SpoofBackups
 ```
 
-Flags: `--config-dir <dir>`, `--yes`, `--allow-stacked` (permit applying while another restore point is still `Applied`), `--allow-domain-rename` (permit rename attempt on AD-joined host).
+Flags: `--config-dir <dir>`, `--yes`, `--allow-stacked` (permit applying while another restore point is still `Applied`), `--allow-domain-rename` (permit rename attempt on AD-joined host), `--cleanup-after-apply` (with `--apply`), `--targets <default|all|csv>` (`user_temp`, `windows_temp`, `recent_jumplists`, `prefetch`, `explorer_mru`, `wer_reports`, `recycle_bin`; short aliases `temp`, `wintemp`, `recent`, `mru`, `wer`).
 
 **Exit codes:**
 - `0` — success / restored / recovered / nothing to restore
@@ -208,12 +216,17 @@ Flags: `--config-dir <dir>`, `--yes`, `--allow-stacked` (permit applying while a
 - **Network:** `DICS_STOP` / `DICS_START` briefly drops connectivity on matched adapters (do not run MAC changes over RDP on the same NIC). Many Wi-Fi/USB drivers ignore `NetworkAddress`; Spoof detects this by readback and rolls back.
 - **Volumes:** close Explorer windows, terminals, and apps using target non-system drives so `FSCTL_LOCK_VOLUME` succeeds. **Never run Spoof from the volume you want to patch** — Windows keeps the running `.exe` image locked on that volume, so locking e.g. `D:` while running from `D:\spoofer\...` will fail and roll back. Copy `SpoofUi.exe`, `SpoofCli.exe`, and `config\` to `C:\SpoofApp\` and run from `C:`. Per Microsoft Sysinternals VolumeID, NTFS serial changes may remain cached in `GetVolumeInformationW` until reboot even when the on-disk VBR is already updated and verified.
 - **Domain-joined machines:** computer rename is blocked unless `--allow-domain-rename` / UI checkbox is explicitly enabled; renaming an AD member locally without domain coordination breaks domain trust.
+- **Trace cleanup is irreversible and separate from restore points:** restoring originals reverts registry/MAC/VBR/name changes, **never** deleted temp/Prefetch/jump-list files or emptied Recycle Bin items.
+  - Roots come **only** from `SHGetKnownFolderPath`, `GetTempPathW`, `GetWindowsDirectoryW`, or six fixed HKCU Explorer MRU subkeys (`RecentDocs`, `RunMRU`, `TypedPaths`, `WordWheelQuery`, `ComDlg32\OpenSavePidlMRU`, `ComDlg32\LastVisitedPidlMRU`). Arbitrary paths, UNC/network roots, drive roots, and `%WINDIR%` / `System32` / profile roots are refused.
+  - `%ProgramData%\Spoof` (restore points, WAL, cleanup logs), the executable directory, `config` directory, and current working directory are protected even if they live inside Temp. Reparse points (junctions/symlinks) are never followed or unlinked. Read-only temp files have the read-only bit cleared before retry (R-CLN-03); busy/locked files are skipped (`ERROR_SHARING_VIOLATION` / `ERROR_LOCK_VIOLATION` / `ERROR_ACCESS_DENIED`) without forcing handles.
+  - Prefetch cleanup deletes **only top-level `*.pf`**; `SysMain` / `EnablePrefetcher` are untouched and `ReadyBoot`, `Layout.ini`, `*.db` are kept. Explorer MRU deletion does not kill `explorer.exe` (some lists stay cached in memory until sign-out). Traversal is bounded (depth ≤ 64, ≤ 400,000 visited entries per run); samples/errors in the JSON audit log are capped while 64-bit totals remain exact.
+  - Cleanup execution holds the same `Local\Spoof.TransactionEngine.Mutex` as Apply/Restore/Recover so file deletion never races an identifier transaction. No `cmd`/`del`/`rd`, no `wevtutil` / Event Log clearing, no UserAssist/BAM/USBSTOR/`Enum` deletion, no service or security-product changes.
 
 ---
 
 ## 8. Verification status (honest boundary)
 
-- **Verified here (Linux x86_64 sandbox):** full CMake + FetchContent (real tarball download + SHA-256) cross-build of `SpoofCli.exe` and `SpoofUi.exe` with Clang 19/MinGW-w64 — **0 warnings, exit 0**; PE32+ `0x8664` headers, console/GUI subsystems, and embedded `requireAdministrator`/`longPathAware` manifests checked directly in the PE files; **6,498 pure-logic assertions** and **10,000 mutation-fuzz iterations** under ASan+UBSan with **0 errors**.
-- **Verified on Windows host (2026-12-07):** Release x64 build with **MSVC 19.44.35230.0** (Visual Studio 2022, Windows SDK `10.0.26100.0`, `/W4 /permissive- /sdl`) succeeded — `SpoofCli.exe` and `SpoofUi.exe` linked cleanly with embedded manifests.
-- **Not yet verified:** **live execution on Windows 11** (registry writes, SetupAPI NIC restart, `FSCTL_LOCK_VOLUME` VBR patching, WMI/DXGI/RSMB reads, D3D11 window rendering) — the development sandbox is Linux with no Windows runtime.
+- **Verified here (Linux x86_64 sandbox):** full CMake + FetchContent (real tarball download + SHA-256) cross-build of `SpoofCli.exe` and `SpoofUi.exe` with Clang 19/MinGW-w64 — **0 warnings, exit 0**; PE32+ `0x8664` headers, console/GUI subsystems, and embedded `requireAdministrator`/`longPathAware` manifests checked directly in the PE files; **6,498 core assertions** + **10,000 mutation-fuzz iterations** under ASan+UBSan with **0 errors**; plus **62 dedicated `TraceCleanup` assertions** + **10,000 path-policy fuzz iterations** under ASan+UBSan (`-Wall -Wextra -Wpedantic -Werror`, **0 sanitizer errors**) and native `ParseIdentifierCatalog` validation of all 52 sources.
+- **Verified on Windows 11 x64 host (`10.0.26300.9974`, 2026-12-07):** Release x64 build with **MSVC 19.44.35230.0** (VS 2022, Windows SDK `10.0.26100.0`, `/W4 /permissive- /sdl`) succeeds; elevated D3D11 window launches, Cyrillic UI renders correctly, and **UEFI + Secure Boot: enabled** are detected correctly. First live runs exposed and drove fixes for: parent `%ProgramData%\Spoof` creation order, dangling SID pointers in absolute `SECURITY_DESCRIPTOR`, unaligned raw `PACL` buffer rejected with `ERROR_INVALID_ACL` (1336) — replaced by `ConvertStringSecurityDescriptorToSecurityDescriptorW` SDDL — missing Cyrillic glyphs in ImGui's built-in font, and `SecureBoot` read without `SeSystemEnvironmentPrivilege`.
+- **Still being verified live on Windows:** SDDL restore-store creation end-to-end Apply → verified → Restore, SetupAPI NIC override acceptance on the host's NIC driver, `FSCTL_LOCK_VOLUME` VBR patch on `D:`, and live `--cleanup` / cleanup-dialog execution (the development sandbox is Linux with no Windows runtime).
 - **Shortest first verification step on Windows 11:** build with `cmake --preset msvc-x64-release && cmake --build --preset msvc-x64-release`, open an elevated PowerShell in `out\build\msvc-x64-release\Release`, run `.\SpoofCli.exe --inspect --json before.json` and `.\SpoofCli.exe --validate privacy_standard`, then apply on a test VM (preferably with a single non-system scratch NTFS volume `D:` and one Ethernet NIC), compare with `reg query` / `ipconfig /all` / `vol D:`, and run `.\SpoofCli.exe --restore --yes` to confirm every original value matches `before.json`.

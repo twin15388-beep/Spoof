@@ -38,6 +38,7 @@ add_library(spoof_core STATIC
     src/core/RestorePoint.cpp
     src/core/TransactionPlanner.cpp
     src/core/PlatformResolver.cpp
+    src/core/TraceCleanup.cpp
 )
 target_include_directories(spoof_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(spoof_core PRIVATE nlohmann_json::nlohmann_json)
@@ -71,6 +72,7 @@ if(WIN32)
         src/win/Mutators.cpp
         src/win/TransactionEngine.cpp
         src/win/AppConfig.cpp
+        src/win/TraceCleaner.cpp
     )
     target_link_libraries(spoof_win
         PUBLIC spoof_core

@@ -345,6 +345,25 @@ bool FileJournal::SaveRestorePointAtomic(
     return true;
 }
 
+bool FileJournal::WriteRestrictedUtf8FileAtomic(
+    const std::filesystem::path& path,
+    std::string_view utf8Content,
+    WinError& err) {
+    err.Clear();
+    auto tmpPath = path;
+    tmpPath += L".tmp";
+    const auto* bytes = reinterpret_cast<const uint8_t*>(utf8Content.data());
+    if (!WriteFileDurableRestricted(tmpPath, std::span<const uint8_t>(bytes, utf8Content.size()), err)) {
+        return false;
+    }
+    if (!::MoveFileExW(tmpPath.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        err = MakeLastError("MoveFileExW(atomic restricted file commit)", ::GetLastError());
+        ::DeleteFileW(tmpPath.c_str());
+        return false;
+    }
+    return true;
+}
+
 bool FileJournal::AppendWal(
     const std::filesystem::path& restorePointDir,
     const JournalEntry& entry,

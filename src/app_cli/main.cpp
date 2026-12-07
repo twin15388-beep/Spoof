@@ -3,9 +3,11 @@
 #include "../win/Inspectors.hpp"
 #include "../win/Mutators.hpp"
 #include "../win/Privileges.hpp"
+#include "../win/TraceCleaner.hpp"
 #include "../win/TransactionEngine.hpp"
 #include "../win/WinError.hpp"
 #include "spoof/Profile.hpp"
+#include "spoof/TraceCleanup.hpp"
 
 #include <cstdio>
 #include <filesystem>
@@ -37,16 +39,23 @@ void PrintHelp() {
         "  SpoofCli.exe --profiles\n"
         "  SpoofCli.exe --validate <profile>\n"
         "  SpoofCli.exe --apply <profile> [--yes] [--allow-stacked] [--allow-domain-rename]\n"
+        "                               [--cleanup-after-apply] [--targets <list>]\n"
         "  SpoofCli.exe --restore [restore_point_id] [--yes]\n"
         "  SpoofCli.exe --restore-points\n"
         "  SpoofCli.exe --recover [--yes]\n"
+        "  SpoofCli.exe --cleanup-scan [--targets <list>] [--json <out.json>]\n"
+        "  SpoofCli.exe --cleanup [--targets <list>] [--yes] [--json <out.json>]\n"
         "  SpoofCli.exe --export-restore <restore_point_id> <dest_dir>\n"
         "  SpoofCli.exe --help\n\n"
         "OPTIONS:\n"
         "  --config-dir <dir>        Override config directory (default: <exe_dir>\\config or .\\config)\n"
         "  --yes                     Skip interactive confirmation prompt (required for scripts)\n"
         "  --allow-stacked           Allow applying while another restore point is still Applied\n"
-        "  --allow-domain-rename     Allow computer rename attempt on an AD domain-joined machine\n\n"
+        "  --allow-domain-rename     Allow computer rename attempt on an AD domain-joined machine\n"
+        "  --cleanup-after-apply     After a successful --apply, clean selected OS usage traces\n"
+        "  --targets <list>          Comma list: default | all | user_temp,windows_temp,recent_jumplists,\n"
+        "                            prefetch,explorer_mru,wer_reports,recycle_bin\n"
+        "                            (default = all except wer_reports and recycle_bin)\n\n"
         "ARGUMENTS:\n"
         "  <profile>                 Profile name in config\\profiles (e.g. privacy_standard) or JSON path\n"
         "  [restore_point_id]        Full ID or unambiguous prefix; omitted = newest Applied restore point\n\n"
@@ -59,7 +68,10 @@ void PrintHelp() {
         "  * Kernel-only items (SMBIOS RSMB, storage HWID, GPU LUID, CHID/SystemInformation, EFI, EDID, TPM)\n"
         "    are inspected & backed up ONLY. This build never installs a driver or weakens Secure Boot/TPM.\n"
         "  * Every apply writes an SHA-256-verified restore point + write-ahead log under\n"
-        "    %ProgramData%\\Spoof\\RestorePoints BEFORE any mutation; any failed step rolls back in reverse order.\n");
+        "    %ProgramData%\\Spoof\\RestorePoints BEFORE any mutation; any failed step rolls back in reverse order.\n"
+        "  * --cleanup is IRREVERSIBLE (deleted temp/prefetch files are NOT restorable) and writes an audit log\n"
+        "    to %ProgramData%\\Spoof\\CleanupLogs. Reparse points, Spoof backups/exe/config and busy files are skipped;\n"
+        "    SysMain is never disabled, Event Logs / Defender / games are never touched.\n");
 }
 
 struct ParsedArgs {
@@ -70,6 +82,8 @@ struct ParsedArgs {
     bool yes = false;
     bool allowStacked = false;
     bool allowDomainRename = false;
+    bool cleanupAfterApply = false;
+    std::string cleanupTargets;
     std::string error;
 };
 
@@ -83,12 +97,18 @@ ParsedArgs ParseArgs(int argc, wchar_t** argv) {
             pa.allowStacked = true;
         } else if (a == "--allow-domain-rename") {
             pa.allowDomainRename = true;
-        } else if (a == "--config-dir" || a == "--json") {
+        } else if (a == "--cleanup-after-apply") {
+            pa.cleanupAfterApply = true;
+        } else if (a == "--config-dir" || a == "--json" || a == "--targets") {
             if (i + 1 >= argc) {
                 pa.error = "missing value after " + a;
                 return pa;
             }
             const std::string val = WideToUtf8(argv[++i]);
+            if (a == "--targets") {
+                pa.cleanupTargets = val;
+                continue;
+            }
             const auto w = Utf8ToWide(val);
             if (!w) {
                 pa.error = "invalid UTF-8/UTF-16 argument";
@@ -103,7 +123,8 @@ ParsedArgs ParseArgs(int argc, wchar_t** argv) {
             }
             static const std::vector<std::string> kKnown = {
                 "--help", "-h", "--inspect", "--catalog", "--profiles", "--validate",
-                "--apply", "--restore", "--restore-points", "--recover", "--export-restore"
+                "--apply", "--restore", "--restore-points", "--recover", "--export-restore",
+                "--cleanup", "--cleanup-scan"
             };
             bool known = false;
             for (const auto& k : kKnown) if (a == k) known = true;
@@ -187,6 +208,33 @@ void PrintReport(const TransactionReport& r) {
     }
 }
 
+void PrintCleanupReport(const CleanupReport& r) {
+    Out("\n=== Cleanup (" + std::string(r.dryRun ? "SCAN ONLY - nothing deleted" : "EXECUTED - irreversible") + ") ===\n");
+    Out("Run ID     : " + r.runId + " | UTC: " + r.createdUtc + "\n");
+    Out("Summary    : " + r.summary + "\n");
+    if (!r.logPath.empty()) Out("Audit JSON : " + r.logPath + "\n");
+    if (!r.logError.empty()) Err("Audit log error: " + r.logError + "\n");
+    for (const auto& it : r.items) {
+        Out("\n  [" + std::string(ToString(it.target)) + "] " + it.rootDisplay + "\n");
+        Out("    candidates : " + std::to_string(it.candidateFiles) + " file(s), " + FormatBytesHuman(it.candidateBytes) + "\n");
+        if (!r.dryRun) {
+            Out("    deleted    : " + std::to_string(it.deletedFiles) + " file(s), " + FormatBytesHuman(it.deletedBytes) +
+                " | empty dirs removed: " + std::to_string(it.removedDirs) + "\n");
+            if (it.registryKeysCleared > 0 || it.registryValuesCleared > 0) {
+                Out("    registry   : keys cleared=" + std::to_string(it.registryKeysCleared) +
+                    " values cleared=" + std::to_string(it.registryValuesCleared) + "\n");
+            }
+        }
+        Out("    skipped    : busy/denied=" + std::to_string(it.skippedLocked) +
+            " reparse=" + std::to_string(it.skippedReparse) +
+            " protected=" + std::to_string(it.skippedProtected) +
+            " | failed=" + std::to_string(it.failed) + "\n");
+        if (!it.note.empty()) Out("    note       : " + it.note + "\n");
+        for (const auto& e : it.errors) Err("    ERROR      : " + e + "\n");
+    }
+    Out("\n");
+}
+
 void PrintBanner(const HostPlatformInfo& host) {
     Out("Host: " + host.computerName + " | Windows " + std::to_string(host.osMajor) + "." +
         std::to_string(host.osMinor) + " build " + std::to_string(host.osBuild) + "." +
@@ -215,15 +263,72 @@ int wmain(int argc, wchar_t** argv) {
         return args.command.empty() ? kExitUsage : kExitOk;
     }
 
+    const bool isCleanupCmd = (args.command == "--cleanup" || args.command == "--cleanup-scan");
+    if (args.cleanupAfterApply && args.command != "--apply") {
+        Err("--cleanup-after-apply is only valid with --apply\n");
+        return kExitUsage;
+    }
+    CleanupSelection cleanupSel = CleanupSelection::Default();
+    if (!args.cleanupTargets.empty()) {
+        std::string selErr;
+        if (!ParseCleanupTargetList(args.cleanupTargets, cleanupSel, selErr)) {
+            Err("Invalid --targets: " + selErr + "\n");
+            return kExitUsage;
+        }
+    }
+
     const HostPlatformInfo host = InspectHostPlatform();
     const RuntimeConfig rc = LoadRuntimeConfig(args.configDir, host);
-    if (!rc.catalog.ok) {
+    if (!isCleanupCmd && !rc.catalog.ok) {
         for (const auto& e : rc.catalog.errors) Err("Catalog error: " + e + "\n");
         return kExitFailure;
     }
-    if (args.command != "--inspect" && !rc.resolver.ok) {
+    if (!isCleanupCmd && args.command != "--inspect" && !rc.resolver.ok) {
         for (const auto& e : rc.resolver.errors) Err("Resolver error: " + e + "\n");
         return kExitFailure;
+    }
+
+    if (isCleanupCmd) {
+        if (!args.positional.empty()) {
+            Err(args.command + " takes no positional arguments\n");
+            return kExitUsage;
+        }
+        PrintBanner(host);
+        Out("Selected cleanup targets: " + FormatCleanupSelectionCsv(cleanupSel) + "\n");
+        if (args.command == "--cleanup-scan") {
+            const auto scan = TraceCleaner::Scan(cleanupSel);
+            PrintCleanupReport(scan);
+            if (!args.jsonOut.empty()) {
+                const auto wPath = Utf8ToWide(args.jsonOut);
+                WinError werr;
+                if (!wPath || !WriteUtf8TextFile(*wPath, TraceCleaner::SerializeReportJson(scan), werr)) {
+                    Err("Failed writing JSON: " + werr.Describe() + "\n");
+                    return kExitFailure;
+                }
+            }
+            return scan.ok ? kExitOk : kExitFailure;
+        }
+
+        const auto scan = TraceCleaner::Scan(cleanupSel);
+        PrintCleanupReport(scan);
+        if (!ConfirmInteractive(
+                "Permanently delete the selected temporary/trace items above? Deleted temp files are NOT restorable "
+                "(Spoof backups, app/config folders, reparse points and busy files are skipped). Proceed?",
+                args.yes)) {
+            Out("Cancelled by user; nothing deleted.\n");
+            return kExitFailure;
+        }
+        const auto report = TraceCleaner::Execute(cleanupSel);
+        PrintCleanupReport(report);
+        if (!args.jsonOut.empty()) {
+            const auto wPath = Utf8ToWide(args.jsonOut);
+            WinError werr;
+            if (!wPath || !WriteUtf8TextFile(*wPath, TraceCleaner::SerializeReportJson(report), werr)) {
+                Err("Failed writing JSON: " + werr.Describe() + "\n");
+                return kExitFailure;
+            }
+        }
+        return (report.ok && report.logError.empty()) ? kExitOk : kExitFailure;
     }
 
     EngineOptions engineOpts;
@@ -396,7 +501,19 @@ int wmain(int argc, wchar_t** argv) {
         }
         const auto report = TransactionEngine::ApplyMaterialized(*bundle.result.profile, rc.catalog, engineOpts);
         PrintReport(report);
-        return ExitCodeForReport(report);
+        int exitCode = ExitCodeForReport(report);
+        if (args.cleanupAfterApply) {
+            if (report.outcome == TransactionOutcome::Success ||
+                report.outcome == TransactionOutcome::SuccessPendingReboot) {
+                Out("\nRunning post-apply trace cleanup (" + FormatCleanupSelectionCsv(cleanupSel) + ")...\n");
+                const auto cr = TraceCleaner::Execute(cleanupSel);
+                PrintCleanupReport(cr);
+                if ((!cr.ok || !cr.logError.empty()) && exitCode == kExitOk) exitCode = kExitFailure;
+            } else {
+                Out("\nPost-apply cleanup SKIPPED: identifier apply did not succeed (refused or rolled back).\n");
+            }
+        }
+        return exitCode;
     }
 
     if (args.command == "--restore") {

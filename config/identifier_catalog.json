@@ -368,6 +368,54 @@
       "author": "Microsoft Windows Driver Kit (WDK)",
       "date": "2021-02-03 (accessed 2026-12-06)",
       "kind": "wdk"
+    },
+    {
+      "id": "R-CLN-01",
+      "title": "SHAddToRecentDocs function (shlobj_core.h) - pv=NULL clears all recent/frequent usage data (Recent folder + Jump Lists)",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shaddtorecentdocs",
+      "author": "Microsoft Learn",
+      "date": "accessed 2026-12-07",
+      "kind": "microsoft_learn"
+    },
+    {
+      "id": "R-CLN-02",
+      "title": "KNOWNFOLDERID (Knownfolders.h) - FOLDERID_LocalAppData / RoamingAppData / Recent / ProgramData canonical paths",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/shell/knownfolderid",
+      "author": "Microsoft Learn",
+      "date": "accessed 2026-12-07",
+      "kind": "microsoft_learn"
+    },
+    {
+      "id": "R-CLN-03",
+      "title": "DeleteFileW function (fileapi.h) - extended-length paths; read-only attribute; open handles require FILE_SHARE_DELETE; deletes symlink not target",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-deletefilew",
+      "author": "Microsoft Learn",
+      "date": "2024-01-04",
+      "kind": "microsoft_learn"
+    },
+    {
+      "id": "R-CLN-04",
+      "title": "RegDeleteTreeW function (winreg.h) - recursively deletes Explorer MRU subkeys and values; access rights",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-regdeletetreew",
+      "author": "Microsoft Learn",
+      "date": "2024-02-22",
+      "kind": "microsoft_learn"
+    },
+    {
+      "id": "R-CLN-05",
+      "title": "SHEmptyRecycleBinW function (shellapi.h) - SHERB_NOCONFIRMATION / NOPROGRESSUI / NOSOUND; NULL root empties all drives",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shemptyrecyclebinw",
+      "author": "Microsoft Learn",
+      "date": "2024-02-22",
+      "kind": "microsoft_learn"
+    },
+    {
+      "id": "R-CLN-06",
+      "title": "Naming Files, Paths, and Namespaces - extended-length Win32 paths, device/UNC namespaces, Maximum Path Length Limitation",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file",
+      "author": "Microsoft Learn",
+      "date": "accessed 2026-12-07",
+      "kind": "microsoft_learn"
     }
   ],
   "identifiers": [

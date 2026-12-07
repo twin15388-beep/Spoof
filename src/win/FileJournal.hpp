@@ -53,6 +53,13 @@ public:
         const RestorePoint& rp,
         WinError& err);
 
+    // Durable Administrators/SYSTEM-only UTF-8 file write (tmp + FlushFileBuffers + atomic rename).
+    // Reused for cleanup audit logs under %ProgramData%\Spoof\CleanupLogs.
+    static bool WriteRestrictedUtf8FileAtomic(
+        const std::filesystem::path& path,
+        std::string_view utf8Content,
+        WinError& err);
+
     static bool AppendWal(
         const std::filesystem::path& restorePointDir,
         const JournalEntry& entry,

@@ -46,7 +46,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     ImGui_ImplWin32_EnableDpiAwareness();
     D3D11Context d3d;
     win::WinError err;
-    if (!d3d.Initialize(hInstance, 1040, 720, L"Spoof — Hardware Identifier Manager (Administrator)", err)) {
+    if (!d3d.Initialize(hInstance, 1040, 760, L"Spoof — Hardware Identifier Manager (Administrator)", err)) {
         const auto msg = win::Utf8ToWide(err.Describe()).value_or(L"D3D11 initialization failed");
         ::MessageBoxW(nullptr, msg.c_str(), L"Spoof - D3D11 error", MB_ICONERROR | MB_OK);
         return 1;
