@@ -394,6 +394,10 @@ void MenuWindow::StartPreview() {
             profileLoadErrors_ = std::move(bundle.result.warnings);
             preview_ = win::TransactionEngine::PreviewPlan(*loadedProfile_, catalog, {});
             hasPreview_ = true;
+            if (preview_.ok && !preview_.plan) {
+                preview_.ok = false;
+                preview_.errors.push_back("Внутренняя ошибка: движок не вернул материализованный план.");
+            }
             statusLine_ = preview_.ok
                 ? "План готов. Ничего не изменено — нажми «ПРИМЕНИТЬ (SPOOF)», чтобы выполнить."
                 : "Предпроверка отклонена: исправь ошибки ниже перед применением.";
@@ -718,9 +722,13 @@ void MenuWindow::DrawHeaderAndActions() {
         ImGui::PopStyleColor();
     }
 
-    // ---- Profile bar ----
+    // ---- Profile bar (auto-height + compact vertical padding so no clipped inner scrollbar) ----
     const ImGuiWindowFlags profileFlags = showAdvanced_ ? 0 : ImGuiWindowFlags_NoScrollbar;
-    if (ImGui::BeginChild("##profile_bar", ImVec2(0.0f, showAdvanced_ ? 152.0f : 50.0f), true, profileFlags)) {
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f, 8.0f));
+    const bool profileOpen = ImGui::BeginChild("##profile_bar", ImVec2(0.0f, 0.0f),
+                                               ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY, profileFlags);
+    ImGui::PopStyleVar();
+    if (profileOpen) {
         ImGui::BeginDisabled(busy);
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted("Профиль:");
@@ -860,7 +868,11 @@ void MenuWindow::DrawHeaderAndActions() {
 
 void MenuWindow::DrawCleanupStrip() {
     const bool busy = busy_.load();
-    if (ImGui::BeginChild("##cleanup_strip", ImVec2(0, 38), true)) {
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f, 6.0f));
+    const bool stripOpen = ImGui::BeginChild("##cleanup_strip", ImVec2(0.0f, 0.0f),
+        ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_NoScrollbar);
+    ImGui::PopStyleVar();
+    if (stripOpen) {
         ImGui::BeginDisabled(busy);
         ImGui::Checkbox("Чистить следы после Spoof", &cleanAfterApply_);
         ImGui::SameLine(0.0f, 12.0f);
@@ -896,7 +908,8 @@ void MenuWindow::DrawLogPanel() {
     if (lastReport_) {
         const auto col = OutcomeColor(lastReport_->outcome);
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.10f, 0.12f, 0.15f, 1.0f));
-        if (ImGui::BeginChild("##outcome_card", ImVec2(0.0f, lastReport_->restorePointDir.empty() ? 66.0f : 86.0f), true)) {
+        if (ImGui::BeginChild("##outcome_card", ImVec2(0.0f, 0.0f),
+                              ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY)) {
             ImGui::TextColored(col, "%s", OutcomeTitleRu(lastReport_->outcome).c_str());
             ImGui::TextWrapped("%s", lastReport_->summary.c_str());
             if (!lastReport_->restorePointDir.empty()) {
@@ -973,6 +986,8 @@ void MenuWindow::DrawLogPanel() {
                     ImGui::EndTable();
                 }
             }
+        } else {
+            ImGui::TextColored(kRed, "Ошибка: предпроверка прошла, но таблица плана пуста. Применение заблокировано.");
         }
     }
 

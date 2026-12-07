@@ -339,7 +339,10 @@ PreflightResult BuildPlanUnlocked(
     plan.secureBootEnabled = host.secureBootEnabled;
     plan.platformNote = host.platformNote;
     plan.state = ManifestState::Prepared;
-    *pre.plan = plan;
+    // Engage std::optional BEFORE any pre.plan->steps access: `*pre.plan = plan` on a disengaged
+    // optional is UB (MSVC Release writes storage while leaving has_value == false, so the UI hides
+    // the plan and ApplyMaterialized refuses with !pre.plan).
+    pre.plan = std::move(plan);
 
     // --- Registry identities ---
     AddRegistryStep(*pre.plan, pre, IdentifierCategory::RegistryMachineGuid, profile.machineGuid, catalog);
@@ -702,6 +705,9 @@ PreflightResult BuildPlanUnlocked(
         pre.warnings.push_back("profile contains no mutable user-mode steps (inspection-only profile)");
     }
 
+    if (!pre.plan.has_value()) {
+        pre.errors.push_back("internal error: preflight plan optional was not engaged");
+    }
     pre.ok = pre.errors.empty();
     return pre;
 }
@@ -845,6 +851,9 @@ TransactionReport TransactionEngine::ApplyMaterialized(
         }
         if (pre.plan) {
             for (const auto& s : pre.plan->steps) report.steps.push_back(MakeStepLog(s));
+        }
+        if (report.summary.empty()) {
+            report.summary = "preflight refused without a materialized plan";
         }
         return report;
     }
