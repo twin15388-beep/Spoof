@@ -96,9 +96,16 @@ if(WIN32)
 
     if(SPOOF_BUILD_CLI)
         # Console subsystem (int wmain) so stdout/stderr stream directly in PowerShell/cmd.
+        # MSVC embeds a generated RT_MANIFEST (ID 1) by default; adding another ID 1 via .rc causes
+        # CVT1100 / LNK1123. Listing the .manifest as a source lets MSBuild mt.exe merge it cleanly.
+        if(MSVC)
+            set(SPOOF_CLI_MANIFEST_SRC "${CMAKE_CURRENT_SOURCE_DIR}/manifest/SpoofCli.exe.manifest")
+        else()
+            set(SPOOF_CLI_MANIFEST_SRC src/app_cli/SpoofCli.rc)
+        endif()
         add_executable(SpoofCli
             src/app_cli/main.cpp
-            src/app_cli/SpoofCli.rc
+            ${SPOOF_CLI_MANIFEST_SRC}
         )
         target_link_libraries(SpoofCli PRIVATE spoof_win)
         target_include_directories(SpoofCli PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/manifest")
@@ -141,11 +148,16 @@ if(WIN32)
         endif()
         target_link_libraries(imgui PUBLIC d3d11 dxgi ${SPOOF_D3DCOMPILER_LIB} dwmapi user32)
 
+        if(MSVC)
+            set(SPOOF_UI_MANIFEST_SRC "${CMAKE_CURRENT_SOURCE_DIR}/manifest/SpoofUi.exe.manifest")
+        else()
+            set(SPOOF_UI_MANIFEST_SRC src/app_ui/SpoofUi.rc)
+        endif()
         add_executable(SpoofUi WIN32
             src/app_ui/main.cpp
             src/app_ui/D3D11Context.cpp
             src/app_ui/MenuWindow.cpp
-            src/app_ui/SpoofUi.rc
+            ${SPOOF_UI_MANIFEST_SRC}
         )
         target_link_libraries(SpoofUi PRIVATE spoof_win imgui d3d11 dxgi shell32)
         target_include_directories(SpoofUi PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/manifest")
