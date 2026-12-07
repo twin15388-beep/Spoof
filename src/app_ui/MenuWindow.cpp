@@ -382,14 +382,25 @@ bool MenuWindow::HasRestorableBackup() const {
     return false;
 }
 
-bool MenuWindow::HasInterruptedStore() const {
+const win::RestorePointSummary* MenuWindow::FirstIntegrityFailure() const {
     for (const auto& s : restorePoints_) {
-        if (IsInFlightManifest(s.state) || s.state == ManifestState::PartialRollback ||
-            s.state == ManifestState::RestorePartialFailure || !s.integrityOk) {
+        if (!s.integrityOk) return &s;
+    }
+    return nullptr;
+}
+
+bool MenuWindow::HasRecoverableInterrupted() const {
+    for (const auto& s : restorePoints_) {
+        if (s.integrityOk && (IsInFlightManifest(s.state) || s.state == ManifestState::PartialRollback ||
+                              s.state == ManifestState::RestorePartialFailure)) {
             return true;
         }
     }
     return false;
+}
+
+bool MenuWindow::HasInterruptedStore() const {
+    return FirstIntegrityFailure() != nullptr || HasRecoverableInterrupted();
 }
 
 bool MenuWindow::NeedsReboot() const {
@@ -680,7 +691,9 @@ void MenuWindow::PumpWorkerResults() {
 
 void MenuWindow::DrawHeaderAndActions() {
     const bool busy = busy_.load();
-    const bool interrupted = HasInterruptedStore();
+    const auto* badBackup = FirstIntegrityFailure();
+    const bool storeBlocked = HasInterruptedStore();
+    const bool interrupted = HasRecoverableInterrupted();
     const bool rebootNeeded = NeedsReboot();
     const bool activeBackup = HasRestorableBackup();
 
@@ -698,6 +711,9 @@ void MenuWindow::DrawHeaderAndActions() {
         pillColor = kBlue;
     } else if (!storeError_.empty()) {
         pillText = "ОШИБКА ХРАНИЛИЩА";
+        pillColor = kRed;
+    } else if (badBackup != nullptr) {
+        pillText = "ОШИБКА ПРОВЕРКИ БЭКАПА";
         pillColor = kRed;
     } else if (interrupted) {
         pillText = "НУЖНО ВОССТАНОВЛЕНИЕ";
@@ -780,7 +796,18 @@ void MenuWindow::DrawHeaderAndActions() {
         ImGui::EndChild();
         ImGui::PopStyleColor();
     }
-    if (interrupted) {
+    if (badBackup != nullptr) {
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.32f, 0.07f, 0.07f, 1.0f));
+        if (ImGui::BeginChild("##integrity_banner", ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY)) {
+            ImGui::PushStyleColor(ImGuiCol_Text, kRed);
+            ImGui::TextWrapped("Бэкап %s не прошёл проверку при чтении: %s. Новое применение заблокировано; "
+                               "файл не перезаписывается.",
+                               badBackup->restorePointId.c_str(), badBackup->error.c_str());
+            ImGui::PopStyleColor();
+        }
+        ImGui::EndChild();
+        ImGui::PopStyleColor();
+    } else if (interrupted) {
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.32f, 0.07f, 0.07f, 1.0f));
         if (ImGui::BeginChild("##recovery_banner", ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY)) {
             ImGui::PushStyleColor(ImGuiCol_Text, kRed);
@@ -873,6 +900,7 @@ void MenuWindow::DrawHeaderAndActions() {
 
     // 2. APPLY (primary)
     ImGui::SameLine();
+    ImGui::BeginDisabled(storeBlocked);
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.10f, 0.42f, 0.30f, 1.0f));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.14f, 0.56f, 0.40f, 1.0f));
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.18f, 0.66f, 0.48f, 1.0f));
@@ -886,6 +914,12 @@ void MenuWindow::DrawHeaderAndActions() {
         }
     }
     ImGui::PopStyleColor(3);
+    ImGui::EndDisabled(); // storeBlocked
+    if (storeBlocked && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip("%s", badBackup != nullptr
+            ? "Сначала разберись с ошибкой проверки бэкапа (см. красный баннер выше)."
+            : "Сначала нажми «5. ВОССТАНОВЛЕНИЕ» для завершения прерванной операции.");
+    }
     ImGui::EndDisabled(); // !loadedProfile_
 
     // 3. RESTORE

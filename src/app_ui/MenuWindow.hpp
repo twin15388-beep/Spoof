@@ -57,6 +57,8 @@ private:
     void ExecuteReboot();
 
     bool HasInterruptedStore() const;
+    bool HasRecoverableInterrupted() const;
+    const win::RestorePointSummary* FirstIntegrityFailure() const;
     bool HasRestorableBackup() const;
     bool NeedsReboot() const;
     void SelectNewestRestorableBackup();

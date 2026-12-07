@@ -81,7 +81,15 @@ inline std::optional<uint32_t> OptU32(const Json& obj, const char* key, const st
     if (!obj.contains(key) || obj[key].is_null() || (obj[key].is_string() && obj[key].get<std::string>() == "unset")) {
         return std::nullopt;
     }
-    if (!obj[key].is_number_unsigned() && !obj[key].is_number_integer()) {
+    if (obj[key].is_number_unsigned()) {
+        const auto v = obj[key].get<uint64_t>();
+        if (v > std::numeric_limits<uint32_t>::max()) {
+            errors.push_back(ctx + ": field '" + key + "' is out of uint32 range");
+            return std::nullopt;
+        }
+        return static_cast<uint32_t>(v);
+    }
+    if (!obj[key].is_number_integer()) {
         errors.push_back(ctx + ": field '" + key + "' must be an unsigned integer");
         return std::nullopt;
     }
@@ -97,7 +105,12 @@ inline std::optional<uint64_t> OptU64(const Json& obj, const char* key, const st
     if (!obj.contains(key) || obj[key].is_null() || (obj[key].is_string() && obj[key].get<std::string>() == "unset")) {
         return std::nullopt;
     }
-    if (!obj[key].is_number_unsigned() && !obj[key].is_number_integer()) {
+    // nlohmann stores values >= 2^63 as number_unsigned: reading them via get<int64_t>() wraps negative
+    // and falsely rejected ~50% of NTFS 64-bit serials (e.g. DE0E-1DF7-8BAD-5178) on manifest reload.
+    if (obj[key].is_number_unsigned()) {
+        return obj[key].get<uint64_t>();
+    }
+    if (!obj[key].is_number_integer()) {
         errors.push_back(ctx + ": field '" + key + "' must be an unsigned integer");
         return std::nullopt;
     }
