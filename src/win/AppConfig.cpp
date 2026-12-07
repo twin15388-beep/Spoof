@@ -181,6 +181,7 @@ std::string SerializeFullInspectionJson(
             {"bitlocker_protected", v.snapshot.bitLockerProtected},
             {"bitlocker_listed_by_provider", v.bitLockerListedByProvider},
             {"bitlocker_protection_status", v.bitLockerProtectionStatus ? json(*v.bitLockerProtectionStatus) : json(nullptr)},
+            {"storage_bus_type", v.storageBusType ? json(*v.storageBusType) : json(nullptr)},
             {"support_status", ToString(v.support)},
             {"block_reason", v.blockReason}
         });

@@ -53,6 +53,7 @@ struct VolumeInspection {
     std::string blockReason; // empty when serial patch is permitted
     bool bitLockerListedByProvider = false;
     std::optional<uint32_t> bitLockerProtectionStatus;
+    std::optional<uint32_t> storageBusType;
 };
 
 struct FullInspection {

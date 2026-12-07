@@ -279,6 +279,39 @@ json QuerySingleWmiRow(const wchar_t* ns, const wchar_t* wql, std::string& error
     return json::object();
 }
 
+std::string StorageBusName(uint32_t bus) {
+    switch (bus) {
+    case 6: return "FibreChannel";
+    case 7: return "USB";
+    case 8: return "RAID";
+    case 10: return "SAS";
+    case 11: return "SATA";
+    case 14: return "Virtual(VHD)";
+    case 15: return "FileBackedVirtual(VHD/VHDX)";
+    case 16: return "StorageSpaces";
+    case 17: return "NVMe";
+    default: return "type=" + std::to_string(bus);
+    }
+}
+
+// Read-only topology summary used when BitLocker WMI omits a volume so the refusal states concrete facts.
+std::string DescribeVolumeTopology(const VolumeInspection& vi) {
+    const std::string devUpper = ToUpperAscii(vi.deviceName);
+    const bool harddiskDev = devUpper.rfind("\\DEVICE\\HARDDISKVOLUME", 0) == 0;
+    std::string s = harddiskDev && vi.diskNumbers.size() == 1 ? "single-disk"
+                    : vi.diskNumbers.size() > 1                 ? "multi-disk"
+                    : !harddiskDev                              ? "non-HarddiskVolume-device"
+                    : vi.diskNumbers.empty()                    ? "no-disk-extents"
+                                                                : "basic-layout";
+    s += "; dev=" + (vi.deviceName.empty() ? std::string("<unknown>") : vi.deviceName) + "; disks=[";
+    for (size_t i = 0; i < vi.diskNumbers.size(); ++i) {
+        if (i) s += ",";
+        s += std::to_string(vi.diskNumbers[i]);
+    }
+    s += "]; bus=" + (vi.storageBusType ? StorageBusName(*vi.storageBusType) : std::string("<unread>"));
+    return s;
+}
+
 bool IsFveDriverPresent() {
     UniqueScHandle scm(::OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT));
     if (!scm) return false;
@@ -835,6 +868,26 @@ std::vector<VolumeInspection> InspectVolumes(std::vector<std::string>& warnings)
                         vi.diskNumbers.push_back(extents->Extents[i].DiskNumber);
                     }
                 }
+                alignas(STORAGE_PROPERTY_QUERY) uint8_t queryBuf[sizeof(STORAGE_PROPERTY_QUERY)]{};
+                auto* q = reinterpret_cast<STORAGE_PROPERTY_QUERY*>(queryBuf);
+                q->PropertyId = StorageDeviceProperty;
+                q->QueryType = PropertyStandardQuery;
+                STORAGE_DESCRIPTOR_HEADER hdr{};
+                retBytes = 0;
+                if (::DeviceIoControl(hRaw.Get(), IOCTL_STORAGE_QUERY_PROPERTY, q, sizeof(STORAGE_PROPERTY_QUERY),
+                                      &hdr, sizeof(hdr), &retBytes, nullptr) &&
+                    hdr.Size >= sizeof(STORAGE_DEVICE_DESCRIPTOR) && hdr.Size <= 65536) {
+                    std::vector<uint8_t> descBuf(hdr.Size, 0);
+                    retBytes = 0;
+                    if (::DeviceIoControl(hRaw.Get(), IOCTL_STORAGE_QUERY_PROPERTY, q,
+                                          sizeof(STORAGE_PROPERTY_QUERY), descBuf.data(), hdr.Size,
+                                          &retBytes, nullptr) &&
+                        retBytes >= sizeof(STORAGE_DEVICE_DESCRIPTOR)) {
+                        STORAGE_DEVICE_DESCRIPTOR desc{};
+                        std::memcpy(&desc, descBuf.data(), sizeof(desc));
+                        vi.storageBusType = static_cast<uint32_t>(desc.BusType);
+                    }
+                }
             }
         }
 
@@ -860,7 +913,9 @@ std::vector<VolumeInspection> InspectVolumes(std::vector<std::string>& warnings)
             } else if (bitlockerKnownGlobally && !vi.bitLockerListedByProvider) {
                 vi.blockReason = "volume not listed by Win32_EncryptableVolume (" +
                                  std::to_string(bitlockerRowCount) +
-                                 " WMI rows; virtual/third-party-encrypted volume type or provider omission): refusing raw VBR write";
+                                 " WMI rows; virtual/third-party-encrypted volume type or provider omission): "
+                                 "refusing raw VBR write [" +
+                                 DescribeVolumeTopology(vi) + "]";
             } else {
                 vi.blockReason = "BitLocker protection state unknown (fvevol present but WMI unreadable): refusing raw VBR write";
             }

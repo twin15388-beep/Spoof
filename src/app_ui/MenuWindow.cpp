@@ -110,7 +110,24 @@ std::string BlockReasonRu(std::string_view detail) {
         return "BitLocker / шифрование активно, приостановлено или идёт конвертация — VBR не трогаем";
     }
     if (detail.find("volume not listed by Win32_EncryptableVolume") != std::string_view::npos) {
-        return "WMI BitLocker не возвращает этот том (виртуальный / сторонний драйвер / тип тома) — безопасный пропуск VBR";
+        std::string topo;
+        if (const auto lb = detail.rfind('['); lb != std::string_view::npos) {
+            topo = " " + std::string(detail.substr(lb));
+        }
+        if (detail.find("FileBackedVirtual") != std::string_view::npos ||
+            detail.find("Virtual(VHD)") != std::string_view::npos) {
+            return "Виртуальный диск VHD/VHDX — сырой VBR не трогаем." + topo;
+        }
+        if (detail.find("non-HarddiskVolume-device") != std::string_view::npos) {
+            return "Устройство не HarddiskVolume (сторонний драйвер / виртуальный том) — VBR пропущен." + topo;
+        }
+        if (detail.find("multi-disk") != std::string_view::npos) {
+            return "Составной том на нескольких дисках — сырой VBR не трогаем." + topo;
+        }
+        if (detail.find("no-disk-extents") != std::string_view::npos) {
+            return "Нет прямого disk extent (пул / динамический том / фильтр) — VBR пропущен." + topo;
+        }
+        return "Обычный вид тома, но WMI BitLocker его не вернул — осторожный пропуск VBR." + topo;
     }
     if (detail.find("BitLocker protection state unknown") != std::string_view::npos) {
         return "Статус BitLocker не прочитан (fvevol / WMI) — безопасный пропуск VBR";
@@ -135,6 +152,13 @@ std::string BlockReasonRu(std::string_view detail) {
     }
     if (detail.find("no mounted volume matched") != std::string_view::npos) {
         return "Подходящий несистемный том не найден";
+    }
+    if (detail.find("documented_driver_dependent") != std::string_view::npos ||
+        detail.find("driver-dependent") != std::string_view::npos) {
+        return "Зависит от драйвера NIC: перезапуск адаптера + сверка активного MAC";
+    }
+    if (detail.find("verification=documented") != std::string_view::npos) {
+        return "Только чтение / бэкап: без драйвера ядра или прошивки user-mode не меняет";
     }
     if (detail.find("not_present_on_machine") != std::string_view::npos ||
         detail.find("key does not exist") != std::string_view::npos ||
