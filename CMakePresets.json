@@ -12,20 +12,14 @@
       "description": "Primary build: MSVC v143, C++20, x64, Windows 11 SDK. Generates Spoof.sln in out/build/msvc-x64-release.",
       "generator": "Visual Studio 17 2022",
       "architecture": "x64",
-      "binaryDir": "${sourceDir}/out/build/msvc-x64-release",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release"
-      }
+      "binaryDir": "${sourceDir}/out/build/msvc-x64-release"
     },
     {
       "name": "msvc-x64-debug",
       "displayName": "MSVC x64 Debug (Visual Studio 2022)",
       "generator": "Visual Studio 17 2022",
       "architecture": "x64",
-      "binaryDir": "${sourceDir}/out/build/msvc-x64-debug",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug"
-      }
+      "binaryDir": "${sourceDir}/out/build/msvc-x64-debug"
     },
     {
       "name": "msvc-x64-ninja-release",

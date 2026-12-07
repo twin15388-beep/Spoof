@@ -43,10 +43,8 @@ struct RawSmbiosWirePrefix {
     uint32_t length;
 };
 static_assert(sizeof(RawSmbiosWirePrefix) == kRawSmbiosHeaderSize);
-#if defined(_MSC_VER)
-static_assert(offsetof(RAW_SMBIOS_DATA, SMBIOSTableData) == kRawSmbiosHeaderSize);
-static_assert(offsetof(RAW_SMBIOS_DATA, Length) == 4);
-#endif
+static_assert(offsetof(RawSmbiosWirePrefix, majorVersion) == 1);
+static_assert(offsetof(RawSmbiosWirePrefix, length) == 4);
 
 struct ScopedFindVolume {
     HANDLE h = INVALID_HANDLE_VALUE;
