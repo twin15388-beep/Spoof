@@ -93,8 +93,12 @@ std::string WinError::Describe() const {
     if (code == 0) {
         return context.empty() ? "ok" : context;
     }
-    return context + ": " + message + " (0x" +
-           HexEncode(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(&code), sizeof(code)), true) + ")";
+    const auto code32 = static_cast<uint32_t>(code);
+    const std::string hex = HexEncode(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(&code32), 4), true);
+    if (code > 0 && code <= 0xFFFF) {
+        return context + ": " + message + " [Win32 code " + std::to_string(code) + " / 0x" + hex + "]";
+    }
+    return context + ": " + message + " [0x" + hex + "]";
 }
 
 } // namespace spoof::win

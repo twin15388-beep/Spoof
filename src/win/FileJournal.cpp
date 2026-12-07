@@ -7,6 +7,7 @@
 #include <shlobj.h>
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 
 namespace spoof::win {
@@ -34,19 +35,18 @@ struct RestrictedSecurityDescriptor {
     bool valid = false;
 
     RestrictedSecurityDescriptor() {
-        uint8_t adminBuf[SECURITY_MAX_SID_SIZE]{};
-        uint8_t sysBuf[SECURITY_MAX_SID_SIZE]{};
-        DWORD adminSize = sizeof(adminBuf);
-        DWORD sysSize = sizeof(sysBuf);
-        if (!::CreateWellKnownSid(WinBuiltinAdministratorsSid, nullptr, adminBuf, &adminSize) ||
-            !::CreateWellKnownSid(WinLocalSystemSid, nullptr, sysBuf, &sysSize)) {
+        DWORD adminSize = sizeof(adminBuf_);
+        DWORD sysSize = sizeof(sysBuf_);
+        if (!::CreateWellKnownSid(WinBuiltinAdministratorsSid, nullptr, adminBuf_, &adminSize) ||
+            !::CreateWellKnownSid(WinLocalSystemSid, nullptr, sysBuf_, &sysSize)) {
             return;
         }
-        adminSid = static_cast<PSID>(adminBuf);
-        systemSid = static_cast<PSID>(sysBuf);
-        aclStorage.assign(1024, 0);
-        dacl = reinterpret_cast<PACL>(aclStorage.data());
-        const DWORD aclLen = static_cast<DWORD>(aclStorage.size());
+        // In an absolute SECURITY_DESCRIPTOR, SetSecurityDescriptorOwner/Group store raw PSID pointers:
+        // the backing SID buffers MUST live as members (not stack locals of this constructor).
+        adminSid = static_cast<PSID>(adminBuf_);
+        systemSid = static_cast<PSID>(sysBuf_);
+        dacl = reinterpret_cast<PACL>(aclStorage_.data());
+        const DWORD aclLen = static_cast<DWORD>(aclStorage_.size());
         if (!::InitializeAcl(dacl, aclLen, ACL_REVISION)) {
             return;
         }
@@ -55,18 +55,22 @@ struct RestrictedSecurityDescriptor {
             !::AddAccessAllowedAceEx(dacl, ACL_REVISION, inherit, GENERIC_ALL, systemSid)) {
             return;
         }
+        // SE_DACL_PROTECTED blocks implicit ACE inheritance from %ProgramData%. Freshly initialized
+        // security descriptors have no SACL, so SetSecurityDescriptorSacl (SE_SECURITY_NAME) is unneeded.
         if (!::InitializeSecurityDescriptor(&sd, SECURITY_DESCRIPTOR_REVISION) ||
             !::SetSecurityDescriptorOwner(&sd, adminSid, FALSE) ||
             !::SetSecurityDescriptorGroup(&sd, systemSid, FALSE) ||
             !::SetSecurityDescriptorDacl(&sd, TRUE, dacl, FALSE) ||
-            !::SetSecurityDescriptorSacl(&sd, FALSE, nullptr, FALSE)) {
+            !::SetSecurityDescriptorControl(&sd, SE_DACL_PROTECTED, SE_DACL_PROTECTED)) {
             return;
         }
         valid = true;
     }
 
 private:
-    std::vector<uint8_t> aclStorage;
+    uint8_t adminBuf_[SECURITY_MAX_SID_SIZE]{};
+    uint8_t sysBuf_[SECURITY_MAX_SID_SIZE]{};
+    std::array<uint8_t, 1024> aclStorage_{};
 };
 
 // Rejects reparse points (symlinks/junctions) and non-Admin/SYSTEM owners on pre-existing folders.
@@ -274,10 +278,15 @@ bool FileJournal::EnsureRestrictedDirectory(const std::filesystem::path& dir, Wi
         cur = cur.parent_path();
     }
     std::reverse(chain.begin(), chain.end());
-    // ProgramData itself is system-owned; skip ACL rewriting above %ProgramData%\Spoof.
-    size_t startIndex = 0;
-    if (chain.size() >= 2 && ToLowerAscii(WideToUtf8(chain[chain.size() - 2].filename().wstring())) == "spoof") {
-        startIndex = chain.size() - 1;
+    // ProgramData itself is system-owned; start creating/enforcing our DACL AT %ProgramData%\Spoof
+    // (index of the "Spoof" folder itself, NOT its child, otherwise RestorePoints is created before
+    // its parent exists and CreateDirectoryW fails with ERROR_PATH_NOT_FOUND).
+    size_t startIndex = chain.empty() ? 0 : chain.size() - 1;
+    for (size_t i = 1; i < chain.size(); ++i) {
+        if (ToLowerAscii(WideToUtf8(chain[i].filename().wstring())) == "spoof") {
+            startIndex = i;
+            break;
+        }
     }
     for (size_t i = startIndex; i < chain.size(); ++i) {
         const auto& part = chain[i];

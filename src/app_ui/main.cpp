@@ -15,10 +15,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
 
     if (!win::IsProcessElevated()) {
         ::MessageBoxW(nullptr,
-            L"Spoof must run as Administrator to read firmware tables, manage registry identities, "
-            L"lock non-system volumes, and write the protected restore-point store.\n\n"
-            L"Right-click SpoofUi.exe -> Run as administrator.",
-            L"Spoof - Administrator privileges required", MB_ICONERROR | MB_OK);
+            L"Spoof нужно запускать от имени администратора\n"
+            L"(чтение SMBIOS/UEFI, запись в HKLM, блокировка томов и защищённое хранилище бэкапов).\n\n"
+            L"Нажмите правой кнопкой по SpoofUi.exe -> «Запуск от имени администратора».",
+            L"Spoof — требуются права администратора", MB_ICONERROR | MB_OK);
         return 1;
     }
 
@@ -46,7 +46,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     ImGui_ImplWin32_EnableDpiAwareness();
     D3D11Context d3d;
     win::WinError err;
-    if (!d3d.Initialize(hInstance, 1360, 860, L"Spoof - Hardware Identifier Manager (Administrator)", err)) {
+    if (!d3d.Initialize(hInstance, 1040, 720, L"Spoof — Hardware Identifier Manager (Administrator)", err)) {
         const auto msg = win::Utf8ToWide(err.Describe()).value_or(L"D3D11 initialization failed");
         ::MessageBoxW(nullptr, msg.c_str(), L"Spoof - D3D11 error", MB_ICONERROR | MB_OK);
         return 1;

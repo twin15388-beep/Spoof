@@ -32,6 +32,12 @@ LRESULT D3D11Context::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         return 1;
     }
     switch (msg) {
+    case WM_GETMINMAXINFO: {
+        auto* mmi = reinterpret_cast<MINMAXINFO*>(lParam);
+        mmi->ptMinTrackSize.x = 920;
+        mmi->ptMinTrackSize.y = 640;
+        return 0;
+    }
     case WM_SIZE:
         if (wParam != SIZE_MINIMIZED && device_ && swapChain_) {
             const uint32_t w = static_cast<uint32_t>(LOWORD(lParam));
@@ -58,9 +64,9 @@ LRESULT D3D11Context::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_CLOSE:
         if (s_transactionBusy) {
             ::MessageBoxW(hwnd,
-                L"A transaction (Apply / Restore / Recover) is currently running.\n\n"
-                L"Please wait for it to finish so the write-ahead journal and readback verification complete cleanly.",
-                L"Spoof - Transaction in progress", MB_ICONWARNING | MB_OK);
+                L"Сейчас выполняется операция (Применение / Откат / Восстановление).\n\n"
+                L"Дождитесь её завершения, чтобы журнал и проверка значений записались корректно.",
+                L"Spoof — идёт операция", MB_ICONWARNING | MB_OK);
             return 0;
         }
         ::DestroyWindow(hwnd);

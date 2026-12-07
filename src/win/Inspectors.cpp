@@ -365,26 +365,31 @@ HostPlatformInfo InspectHostPlatform() {
         info.osUbr = std::nullopt;
     }
 
+    // GetFirmwareType (MS Learn, kernel32, Win8+) reliably distinguishes UEFI vs Legacy BIOS without privileges.
+    FIRMWARE_TYPE fwType = FirmwareTypeUnknown;
+    const bool fwKnown = (::GetFirmwareType(&fwType) != FALSE);
+    if (fwKnown) {
+        info.uefiMode = (fwType == FirmwareTypeUefi);
+    }
+
     // UEFI global variable namespace GUID (UEFI Specification 2.x): 8BE4DF61-93CA-11D2-AA0D-00E098032B8C.
+    // Reading NVRAM variables requires SE_SYSTEM_ENVIRONMENT_NAME even for elevated Administrators.
     static constexpr wchar_t kEfiGlobalGuid[] = L"{8be4df61-93ca-11d2-aa0d-00e098032b8c}";
-    uint8_t secureBoot = 0;
-    DWORD attr = 0;
-    ::SetLastError(ERROR_SUCCESS);
-    const DWORD got = ::GetFirmwareEnvironmentVariableExW(L"SecureBoot", kEfiGlobalGuid, &secureBoot,
-                                                          sizeof(secureBoot), &attr);
-    if (got == sizeof(secureBoot)) {
-        info.uefiMode = true;
-        info.secureBootKnown = true;
-        info.secureBootEnabled = (secureBoot != 0);
-    } else {
-        const DWORD code = ::GetLastError();
-        if (code == ERROR_INVALID_FUNCTION) {
-            info.uefiMode = false; // Legacy BIOS / CSM: firmware variables unsupported by OS
+    {
+        ScopedPrivilege sysEnv(SE_SYSTEM_ENVIRONMENT_NAME);
+        uint8_t secureBoot = 0;
+        DWORD attr = 0;
+        ::SetLastError(ERROR_SUCCESS);
+        const DWORD got = ::GetFirmwareEnvironmentVariableExW(L"SecureBoot", kEfiGlobalGuid, &secureBoot,
+                                                              sizeof(secureBoot), &attr);
+        if (got == sizeof(secureBoot)) {
+            info.uefiMode = true;
+            info.secureBootKnown = true;
+            info.secureBootEnabled = (secureBoot != 0);
         } else {
-            // e.g. access denied when running unelevated; UEFI mode cannot be inferred from failure alone.
-            uint8_t setupMode = 0;
-            if (::GetFirmwareEnvironmentVariableExW(L"SetupMode", kEfiGlobalGuid, &setupMode, 1, nullptr) == 1) {
-                info.uefiMode = true;
+            const DWORD code = ::GetLastError();
+            if (!fwKnown && code == ERROR_INVALID_FUNCTION) {
+                info.uefiMode = false; // Legacy BIOS / CSM: firmware variables unsupported by OS
             }
         }
     }
@@ -396,7 +401,9 @@ HostPlatformInfo InspectHostPlatform() {
     } else if (info.secureBootKnown) {
         info.platformNote = "UEFI boot with Secure Boot disabled: kernel track is still out of scope for this build.";
     } else {
-        info.platformNote = "UEFI state unknown without elevation; run as Administrator for full inspection.";
+        info.platformNote = info.elevated
+            ? "UEFI boot: SecureBoot NVRAM variable unreadable (restricted by firmware/policy); user-mode items only."
+            : "UEFI state unknown without elevation; run as Administrator for full inspection.";
     }
     return info;
 }

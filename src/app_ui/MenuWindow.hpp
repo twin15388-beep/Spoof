@@ -18,13 +18,16 @@
 #include <thread>
 #include <vector>
 
+struct ImFont;
+
 namespace spoof::ui {
 
 enum class PendingConfirm {
     None,
     Apply,
     Restore,
-    Recover
+    Recover,
+    Reboot
 };
 
 class MenuWindow {
@@ -45,19 +48,28 @@ private:
     void RefreshMachineAndStore();
     void StartPreview();
     void StartConfirmedAction(PendingConfirm action);
+    void ExportReportJson();
+    void ExecuteReboot();
 
-    void DrawTopStatus();
-    void DrawLeftSidebar(float width);
-    void DrawPlanAndLogTab();
-    void DrawMachineTab();
-    void DrawSupportTab();
+    bool HasInterruptedStore() const;
+    bool HasRestorableBackup() const;
+    bool NeedsReboot() const;
+    void SelectNewestRestorableBackup();
+
+    void DrawHeaderAndActions();
+    void DrawLogPanel();
+    void DrawCurrentIdsPanel();
+    void DrawSupportPanel();
     void DrawConfirmModal();
     void PumpWorkerResults();
     void LoadSelectedProfileForEdit();
+    void LoadFonts();
 
     D3D11Context* d3d_ = nullptr;
+    ImFont* fontBold_ = nullptr;
     bool imguiInitialized_ = false;
     std::filesystem::path configOverride_;
+    std::filesystem::path storeRoot_;
     std::string iniPathStorage_;
 
     std::mutex mutex_;
@@ -70,6 +82,7 @@ private:
     int selectedProfileIndex_ = 0;
     int selectedRestoreIndex_ = -1;
     char customProfilePath_[512]{};
+    bool showAdvanced_ = false;
     bool allowStacked_ = false;
     bool allowDomainRename_ = false;
 
@@ -81,14 +94,16 @@ private:
     std::vector<StepLog> liveSteps_;
     std::optional<TransactionReport> lastReport_;
     std::string statusLine_;
-    int activeTab_ = 0;
+    std::string storeError_;
+    int activeTab_ = 0; // 0 = log/plan, 1 = current IDs, 2 = support
     bool confirmRebootBannerDismissed_ = false;
     bool showRawJsonModal_ = false;
+    bool showPreflightErrorsModal_ = false;
     std::string rawJsonText_;
 
     PendingConfirm confirmAction_ = PendingConfirm::None;
     std::atomic<bool> busy_{false};
-    std::atomic<int> completedJobKind_{0}; // 0=none, 1=preview, 2=transaction, 3=refresh
+    std::atomic<int> completedJobKind_{0}; // 0=none, 1=preview, 2=transaction
     std::thread worker_;
 };
 
