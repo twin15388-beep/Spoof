@@ -1,0 +1,74 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 24,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "msvc-x64-release",
+      "displayName": "MSVC x64 Release (Visual Studio 2022)",
+      "description": "Primary build: MSVC v143, C++20, x64, Windows 11 SDK. Generates Spoof.sln in out/build/msvc-x64-release.",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/out/build/msvc-x64-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "msvc-x64-debug",
+      "displayName": "MSVC x64 Debug (Visual Studio 2022)",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/out/build/msvc-x64-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "msvc-x64-ninja-release",
+      "displayName": "MSVC x64 Ninja Release (VS 2022 Developer Prompt)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/out/build/msvc-x64-ninja-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_COMPILER": "cl",
+        "CMAKE_CXX_COMPILER": "cl"
+      }
+    },
+    {
+      "name": "zig-x64-windows-check",
+      "displayName": "Cross-check: Clang/MinGW x64 Windows (non-MSVC syntax/link check)",
+      "description": "Secondary cross-compile check using zig c++ (clang + mingw-w64). Primary supported toolchain is MSVC.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/out/build/zig-x64-windows-check",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/zig-windows-x64.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "ZIG_EXECUTABLE": ""
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "msvc-x64-release",
+      "configurePreset": "msvc-x64-release",
+      "configuration": "Release"
+    },
+    {
+      "name": "msvc-x64-debug",
+      "configurePreset": "msvc-x64-debug",
+      "configuration": "Debug"
+    },
+    {
+      "name": "msvc-x64-ninja-release",
+      "configurePreset": "msvc-x64-ninja-release"
+    },
+    {
+      "name": "zig-x64-windows-check",
+      "configurePreset": "zig-x64-windows-check"
+    }
+  ]
+}

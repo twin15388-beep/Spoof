@@ -1,0 +1,70 @@
+{
+  "schema_version": "1.0.0",
+  "name": "privacy_standard",
+  "description": "User-mode OS-level identifiers on Windows 11 (Secure Boot + TPM 2.0 compatible): MachineGuid, HwProfileGuid, SQM MachineId, physical Ethernet/Wi-Fi MAC overrides where driver-supported, and non-system data volume serials. ComputerName and ProductId are left unchanged by default. Kernel-resident firmware/disk/TPM identifiers are inspected and backed up only.",
+  "on_unsupported": "skip_and_record",
+  "identifiers": {
+    "registry.machine_guid": {
+      "enabled": true,
+      "mode": "generate_random"
+    },
+    "registry.product_id": {
+      "enabled": false,
+      "mode": "generate_random"
+    },
+    "registry.hw_profile_guid": {
+      "enabled": true,
+      "mode": "generate_random"
+    },
+    "registry.sqm_machine_id": {
+      "enabled": true,
+      "mode": "generate_random"
+    },
+    "registry.sus_client_id": {
+      "enabled": false,
+      "mode": "generate_random"
+    },
+    "registry.computer_name": {
+      "enabled": false,
+      "mode": "generate_random",
+      "prefix": "DESKTOP-"
+    },
+    "volume.serial": [
+      {
+        "enabled": true,
+        "target": "all_non_system",
+        "mode": "generate_random"
+      }
+    ],
+    "network.mac_address": [
+      {
+        "enabled": true,
+        "adapter_match": "all_physical",
+        "mode": "generate_random",
+        "require_locally_administered": true
+      }
+    ],
+    "smbios": {
+      "enabled": true
+    },
+    "storage.hwid": {
+      "enabled": true
+    },
+    "gpu.identity": {
+      "enabled": false
+    },
+    "efi.variables": {
+      "enabled": true
+    },
+    "monitor.edid": {
+      "enabled": false
+    },
+    "tpm.identity": {
+      "enabled": true
+    },
+    "registry.system_information": {
+      "enabled": true
+    },
+    "registry.custom": []
+  }
+}

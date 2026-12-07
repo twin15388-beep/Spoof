@@ -1,0 +1,72 @@
+{
+  "schema_version": "1.0.0",
+  "values": {
+    "smbios.type1.uuid_offset": {
+      "kind": "spec_constant",
+      "value": 8,
+      "measured_on_build": 0,
+      "source_id": "R-SMB-02",
+      "note": "DMTF DSP0134 7.2.1 Type 1 UUID byte offset within formatted structure (16 bytes). Specification constant, not a Windows build offset."
+    },
+    "smbios.type1.sku_offset": {
+      "kind": "spec_constant",
+      "value": 25,
+      "measured_on_build": 0,
+      "source_id": "R-SMB-03",
+      "note": "0x19 SKU Number string index (requires formatted Length >= 0x1B)."
+    },
+    "smbios.type1.family_offset": {
+      "kind": "spec_constant",
+      "value": 26,
+      "measured_on_build": 0,
+      "source_id": "R-SMB-03",
+      "note": "0x1A Family string index (requires formatted Length >= 0x1B)."
+    },
+    "vbr.ntfs.volume_serial_offset": {
+      "kind": "file_offset",
+      "value": 72,
+      "measured_on_build": 0,
+      "source_id": "R-VOL-02",
+      "note": "0x48 inside NTFS VBR sector 0 ($Boot), 8-byte little-endian serial; GetVolumeInformationW reports low 32 bits."
+    },
+    "vbr.fat16.volume_serial_offset": {
+      "kind": "file_offset",
+      "value": 39,
+      "measured_on_build": 0,
+      "source_id": "R-VOL-03",
+      "note": "0x27 inside FAT12/FAT16 extended BPB, 4-byte serial."
+    },
+    "vbr.fat32.volume_serial_offset": {
+      "kind": "file_offset",
+      "value": 67,
+      "measured_on_build": 0,
+      "source_id": "R-VOL-03",
+      "note": "0x43 inside FAT32 extended BPB, 4-byte serial."
+    },
+    "vbr.exfat.volume_serial_offset": {
+      "kind": "file_offset",
+      "value": 100,
+      "measured_on_build": 0,
+      "source_id": "R-VOL-04",
+      "note": "0x64 inside exFAT Main Boot Sector, 4-byte VolumeSerialNumber (MS-XFAT 3.1.11)."
+    },
+    "ntoskrnl.smbios_table_pointer_rva": {
+      "kind": "rva",
+      "value": "unset",
+      "measured_on_build": 0,
+      "module": "ntoskrnl.exe",
+      "module_size": "unset",
+      "source_id": "",
+      "note": "Intentionally unset: kernel-mode SMBIOS patching is out of scope. Do not populate from another build; measure only via WinDbg on the exact target build if a separate signed-driver track is ever approved."
+    },
+    "ndis.permanent_mac_ifblock_offset": {
+      "kind": "rva",
+      "value": "unset",
+      "measured_on_build": 0,
+      "module": "ndis.sys",
+      "module_size": "unset",
+      "source_id": "",
+      "note": "Intentionally unset: private ndis.sys layout varies per Windows 11 build and requires a kernel track. Never use community offsets (e.g. 0x466/0x488) without measurement on the exact build."
+    }
+  }
+}

@@ -1,0 +1,690 @@
+{
+  "schema_version": "1.0.0",
+  "sources": [
+    {
+      "id": "R-REG-01",
+      "title": "Windows MachineGuid and Linux /etc/machine-id are copied unchanged by a naive clone",
+      "url": "https://agents.stackoverflow.com/tils/5ad9164f-e0f8-4f2e-afe9-1dd444f79a08",
+      "author": "Stack Overflow for Agents (community TIL)",
+      "date": "2026-10-14",
+      "kind": "community"
+    },
+    {
+      "id": "R-REG-02",
+      "title": "RegOverridePredefKey function (winreg.h)",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-regoverridepredefkey",
+      "author": "Microsoft Learn",
+      "date": "2021-10-12",
+      "kind": "microsoft_learn"
+    },
+    {
+      "id": "R-REG-03",
+      "title": "SetComputerNameExW function (sysinfoapi.h)",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-setcomputernameexw",
+      "author": "Microsoft Learn",
+      "date": "2023-02-08",
+      "kind": "microsoft_learn"
+    },
+    {
+      "id": "R-REG-04",
+      "title": "C++ calling the win32 API setComputerName() function can not modify the windows 10 computer name",
+      "url": "https://learn.microsoft.com/en-us/answers/questions/171247/c-calling-the-win32-api-setcomputername-function-c",
+      "author": "Castorix31 (Microsoft Q&A)",
+      "date": "2020-11-22",
+      "kind": "community"
+    },
+    {
+      "id": "R-REG-05",
+      "title": "Computer Hardware ID (CHID) - Windows drivers",
+      "url": "https://learn.microsoft.com/en-us/windows-hardware/drivers/install/computer-hardware-ids",
+      "author": "Microsoft Learn",
+      "date": "2026-06-04",
+      "kind": "wdk"
+    },
+    {
+      "id": "R-REG-06",
+      "title": "HW_PROFILE_INFOW (winbase.h)",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-hw_profile_infow",
+      "author": "Microsoft Learn",
+      "date": "2024-11-19",
+      "kind": "microsoft_learn"
+    },
+    {
+      "id": "R-REG-07",
+      "title": "Windows Registry Hive Layout: Stable, Volatile, Linked",
+      "url": "https://www.registryparser.com/en/blog/registry-hive-layout",
+      "author": "RegistryParser",
+      "date": "2026-06-17",
+      "kind": "community"
+    },
+    {
+      "id": "R-REG-08",
+      "title": "HKLM\\HARDWARE - Managing The Windows 2000 Registry",
+      "url": "https://www.oreilly.com/library/view/managing-the-windows/1565929438/ch11s02.html",
+      "author": "Paul Robichaux (O'Reilly)",
+      "date": "2000-08-30",
+      "kind": "community"
+    },
+    {
+      "id": "R-REG-09",
+      "title": "Registry Functions - Win32 apps",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/sysinfo/registry-functions",
+      "author": "Microsoft Learn",
+      "date": "2026-07-16",
+      "kind": "microsoft_learn"
+    },
+    {
+      "id": "R-VOL-01",
+      "title": "GetVolumeInformationW function (fileapi.h)",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getvolumeinformationw",
+      "author": "Microsoft Learn",
+      "date": "2023-04-24",
+      "kind": "microsoft_learn"
+    },
+    {
+      "id": "R-VOL-02",
+      "title": "What is Volume Serial Number (NTFS 64-bit at $Boot 0x48, low DWORD shown by dir)",
+      "url": "https://x.com/sixtyvividtails/status/1959634467443589304",
+      "author": "sixtyvividtails",
+      "date": "2025-08-24",
+      "kind": "community"
+    },
+    {
+      "id": "R-VOL-03",
+      "title": "Changing volume's serial number (FAT 0x27 / FAT32 0x43 / NTFS 0x48 VBR offsets)",
+      "url": "https://www.codeproject.com/Articles/5825/Changing-volumes-serial-number",
+      "author": "CodeProject contributor",
+      "date": "2004-03-05",
+      "kind": "community"
+    },
+    {
+      "id": "R-VOL-04",
+      "title": "exFAT File System Specification (VolumeSerialNumber at byte 100 / 0x64, excluded from boot checksum)",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/fileio/exfat-specification",
+      "author": "Microsoft Learn",
+      "date": "2025-09-07",
+      "kind": "ms_protocol"
+    },
+    {
+      "id": "R-VOL-05",
+      "title": "A Mini-Treatise on Storage Device Identifiers in NTFS",
+      "url": "https://www.itprotoday.com/data-storage/a-mini-treatise-on-storage-device-identifiers-in-ntfs",
+      "author": "ITProToday",
+      "date": "2024-11-29",
+      "kind": "community"
+    },
+    {
+      "id": "R-VOL-06",
+      "title": "FSCTL_LOCK_VOLUME (winioctl.h)",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-fsctl_lock_volume",
+      "author": "Microsoft Learn",
+      "date": "2021-05-17",
+      "kind": "microsoft_learn"
+    },
+    {
+      "id": "R-VOL-07",
+      "title": "VOLUME_DISK_EXTENTS (winioctl.h)",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ns-winioctl-volume_disk_extents",
+      "author": "Microsoft Learn",
+      "date": "2024-02-22",
+      "kind": "microsoft_learn"
+    },
+    {
+      "id": "R-VOL-08",
+      "title": "VolumeID - Open source Sysinternals VolumeID alternative (studied for format behavior only)",
+      "url": "https://github.com/Ae-Mc/VolumeID",
+      "author": "Alexandr Makurin (Ae-Mc)",
+      "date": "2024-02-16",
+      "kind": "open_source"
+    },
+    {
+      "id": "R-STO-01",
+      "title": "STORAGE_DEVICE_DESCRIPTOR (ntddstor.h)",
+      "url": "https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntddstor/ns-ntddstor-_storage_device_descriptor",
+      "author": "Microsoft Learn (WDK)",
+      "date": "2022-09-01",
+      "kind": "wdk"
+    },
+    {
+      "id": "R-STO-02",
+      "title": "Win32_DiskDrive class",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-diskdrive",
+      "author": "Microsoft Learn",
+      "date": "2021-01-06",
+      "kind": "microsoft_learn"
+    },
+    {
+      "id": "R-STO-03",
+      "title": "Win32_PhysicalMedia class",
+      "url": "https://learn.microsoft.com/en-us/previous-versions/windows/desktop/cimwin32a/win32-physicalmedia",
+      "author": "Microsoft Learn",
+      "date": "2018-05-30",
+      "kind": "microsoft_learn"
+    },
+    {
+      "id": "R-STO-04",
+      "title": "Fixing Disk Signature Collisions",
+      "url": "https://techcommunity.microsoft.com/t5/windows-blog-archive/fixing-disk-signature-collisions/ba-p/724114",
+      "author": "Microsoft Windows Blog Archive",
+      "date": "2019-07-27",
+      "kind": "microsoft_learn"
+    },
+    {
+      "id": "R-STO-05",
+      "title": "IOCTL_DISK_GET_DRIVE_LAYOUT_EX (ntdddisk.h)",
+      "url": "https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntdddisk/ni-ntdddisk-ioctl_disk_get_drive_layout_ex",
+      "author": "Microsoft Learn (WDK)",
+      "date": "2022-09-01",
+      "kind": "wdk"
+    },
+    {
+      "id": "R-SMB-01",
+      "title": "GetSystemFirmwareTable function (sysinfoapi.h)",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemfirmwaretable",
+      "author": "Microsoft Learn",
+      "date": "2023-02-15",
+      "kind": "microsoft_learn"
+    },
+    {
+      "id": "R-SMB-02",
+      "title": "System Management BIOS (SMBIOS) Reference Specification DSP0134 Version 3.9.0",
+      "url": "https://www.dmtf.org/sites/default/files/standards/documents/DSP0134_3.9.0.pdf",
+      "author": "DMTF",
+      "date": "2025-07-07",
+      "kind": "dmtf_spec"
+    },
+    {
+      "id": "R-SMB-03",
+      "title": "SMBIOS - Windows drivers",
+      "url": "https://learn.microsoft.com/en-us/windows-hardware/drivers/bringup/smbios",
+      "author": "Microsoft Learn",
+      "date": "2024-09-27",
+      "kind": "wdk"
+    },
+    {
+      "id": "R-SMB-04",
+      "title": "dmidecode.c (field offsets and length guards verified against DMTF DSP0134; studied, no code copied)",
+      "url": "https://github.com/mirror/dmidecode/blob/b70f6ee0f2e879deebc630da20d27d350407889e/dmidecode.c",
+      "author": "Alan Cox, Jean Delvare (commit b70f6ee0f2e879deebc630da20d27d350407889e)",
+      "date": "2024-09-03",
+      "kind": "open_source"
+    },
+    {
+      "id": "R-SMB-05",
+      "title": "Win32_ComputerSystemProduct class",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-computersystemproduct",
+      "author": "Microsoft Learn",
+      "date": "2023-11-09",
+      "kind": "microsoft_learn"
+    },
+    {
+      "id": "R-SMB-06",
+      "title": "Is it possible to change the UUID of a Hyper-v Host server",
+      "url": "https://learn.microsoft.com/en-gb/answers/questions/450978/is-it-possible-to-change-the-uuid-of-a-hyper-v-hos",
+      "author": "Eric Siron (Microsoft Q&A MVP)",
+      "date": "2021-06-25",
+      "kind": "community"
+    },
+    {
+      "id": "R-SMB-07",
+      "title": "Cuckoo Sandbox disguise.py (registry mssmbios\\Data + ProductId artifact replacement in analysis VMs; studied only)",
+      "url": "https://github.com/cuckoosandbox/cuckoo/blob/master/cuckoo/data/analyzer/windows/modules/auxiliary/disguise.py",
+      "author": "Cuckoo Sandbox developers (archived)",
+      "date": "2021-04-26",
+      "kind": "open_source"
+    },
+    {
+      "id": "R-MAC-01",
+      "title": "GetAdaptersAddresses function (iphlpapi.h)",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getadaptersaddresses",
+      "author": "Microsoft Learn",
+      "date": "2021-10-12",
+      "kind": "microsoft_learn"
+    },
+    {
+      "id": "R-MAC-02",
+      "title": "IP_ADAPTER_ADDRESSES_LH (iptypes.h)",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/iptypes/ns-iptypes-ip_adapter_addresses_lh",
+      "author": "Microsoft Learn",
+      "date": "2022-08-31",
+      "kind": "microsoft_learn"
+    },
+    {
+      "id": "R-MAC-03",
+      "title": "SP_PROPCHANGE_PARAMS (setupapi.h) - DICS_PROPCHANGE stops and restarts the device",
+      "url": "https://github.com/MicrosoftDocs/sdk-api/blob/docs/sdk-api-src/content/setupapi/ns-setupapi-sp_propchange_params.md",
+      "author": "MicrosoftDocs (WDK DIF_PROPERTYCHANGE)",
+      "date": "2018-10-17",
+      "kind": "wdk"
+    },
+    {
+      "id": "R-MAC-04",
+      "title": "MACAddressTool (registry NetworkAddress approach; studied only)",
+      "url": "https://github.com/sietseringers/MACAddressTool",
+      "author": "sietseringers",
+      "date": "2024-01-12",
+      "kind": "open_source"
+    },
+    {
+      "id": "R-MAC-05",
+      "title": "How to Change MAC Address Through the Windows Registry",
+      "url": "https://monovm.com/blog/change-mac-address-through-the-registry/",
+      "author": "MonoVM",
+      "date": "2026-04-23",
+      "kind": "community"
+    },
+    {
+      "id": "R-MAC-06",
+      "title": "Enable/Disable Random Hardware (MAC) Address for Wi-Fi on Windows",
+      "url": "https://woshub.com/random-hardware-mac-address-windows/",
+      "author": "Windows OS Hub",
+      "date": "2025-11-20",
+      "kind": "community"
+    },
+    {
+      "id": "R-GPU-01",
+      "title": "DXGI_ADAPTER_DESC (dxgi.h)",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/dxgi/ns-dxgi-dxgi_adapter_desc",
+      "author": "Microsoft Learn",
+      "date": "2024-02-22",
+      "kind": "microsoft_learn"
+    },
+    {
+      "id": "R-GPU-02",
+      "title": "Win32_VideoController class",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-videocontroller",
+      "author": "Microsoft Learn",
+      "date": "2023-06-12",
+      "kind": "microsoft_learn"
+    },
+    {
+      "id": "R-EFI-01",
+      "title": "GetFirmwareEnvironmentVariableW function (winbase.h)",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getfirmwareenvironmentvariablew",
+      "author": "Microsoft Learn",
+      "date": "2023-02-08",
+      "kind": "microsoft_learn"
+    },
+    {
+      "id": "R-EFI-02",
+      "title": "SetFirmwareEnvironmentVariableW function (winbase.h)",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-setfirmwareenvironmentvariablew",
+      "author": "Microsoft Learn",
+      "date": "2023-02-08",
+      "kind": "microsoft_learn"
+    },
+    {
+      "id": "R-EDID-01",
+      "title": "WmiMonitorID class (Root\\wmi, E-EDID vendor/product identification; all properties read-only)",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/wmicoreprov/wmimonitorid",
+      "author": "Microsoft Learn",
+      "date": "2023-06-13",
+      "kind": "microsoft_learn"
+    },
+    {
+      "id": "R-TPM-01",
+      "title": "Win32_Tpm class (Root\\CIMV2\\Security\\MicrosoftTpm; physical presence required for state changes)",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/secprov/win32-tpm",
+      "author": "Microsoft Learn",
+      "date": "2021-01-07",
+      "kind": "microsoft_learn"
+    },
+    {
+      "id": "R-COM-01",
+      "title": "All methods of retrieving unique identifiers (HWIDs) on your PC (registry mirror paths cross-check only)",
+      "url": "https://www.unknowncheats.me/forum/printthread.php?t=333662",
+      "author": "UnknownCheats community thread #333662",
+      "date": "undated (accessed 2026-12-06)",
+      "kind": "community"
+    },
+    {
+      "id": "R-VOL-09",
+      "title": "VolumeID - Sysinternals (NTFS volume ID changes are not visible until next reboot; FAT media-change caveat)",
+      "url": "https://learn.microsoft.com/en-us/sysinternals/downloads/volumeid",
+      "author": "Mark Russinovich (Microsoft Sysinternals)",
+      "date": "2016-07-04",
+      "kind": "microsoft_learn"
+    },
+    {
+      "id": "R-VOL-10",
+      "title": "[MS-FSCC]: FSCTL_GET_NTFS_VOLUME_DATA Reply - NTFS_VOLUME_DATA_BUFFER VolumeSerialNumber (8-byte format-time serial)",
+      "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fscc/a5bae3a3-9025-4f07-b70d-e2247b01faa6",
+      "author": "Microsoft Open Specifications",
+      "date": "2021-06-25 (accessed 2026-12-06)",
+      "kind": "ms_protocol"
+    },
+    {
+      "id": "R-MAC-07",
+      "title": "Keywords That Can Be Edited - NDIS 6.0+ standardized NetworkAddress keyword (XX-XX-XX-XX-XX-XX, hyphens optional)",
+      "url": "https://learn.microsoft.com/en-us/windows-hardware/drivers/network/keywords-that-can-be-edited",
+      "author": "Microsoft Windows Driver Kit (WDK)",
+      "date": "2021-12-14",
+      "kind": "wdk"
+    },
+    {
+      "id": "R-MAC-08",
+      "title": "NdisReadNetworkAddress function (ndis.h) - NetworkAddress hex string under Class\\{4d36e972...}\\00xx; NDIS does not validate, miniport driver may reject",
+      "url": "https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ndis/nf-ndis-ndisreadnetworkaddress",
+      "author": "Microsoft Windows Driver Kit (WDK)",
+      "date": "2021-02-03 (accessed 2026-12-06)",
+      "kind": "wdk"
+    }
+  ],
+  "identifiers": [
+    {
+      "category": "registry.machine_guid",
+      "display_name": "Windows MachineGuid",
+      "read_path": "RegQueryValueExW(HKLM\\SOFTWARE\\Microsoft\\Cryptography, MachineGuid) [KEY_WOW64_64KEY]",
+      "write_path": "RegSetValueExW(REG_SZ) + RegFlushKey + readback compare (requires elevated Administrator)",
+      "default_support": "supported",
+      "expected_reg_type": 1,
+      "registry_root": "HKLM",
+      "registry_subkey": "SOFTWARE\\Microsoft\\Cryptography",
+      "registry_value": "MachineGuid",
+      "guid_style": "lower_no_braces",
+      "verification_status": "documented_not_measured_on_host",
+      "manual_verification_recipe": "Run SpoofCli.exe --inspect as Administrator; in a separate unelevated process run `reg query HKLM\\SOFTWARE\\Microsoft\\Cryptography /v MachineGuid /reg:64`. In Procmon filter Path contains `\\Microsoft\\Cryptography` to confirm the target process reads this value and whether it caches it at startup.",
+      "read_sources": [
+        "R-REG-01",
+        "R-REG-09"
+      ],
+      "write_sources": [
+        "R-REG-01",
+        "R-REG-09"
+      ],
+      "notes": "Per-installation GUID created by Windows Setup. RegOverridePredefKey only remaps HKLM inside the calling process (R-REG-02) and is NOT used. Changing MachineGuid may invalidate per-install licenses; full original REG_SZ bytes are backed up first."
+    },
+    {
+      "category": "registry.product_id",
+      "display_name": "Windows ProductId (display string)",
+      "read_path": "RegQueryValueExW(HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion, ProductId)",
+      "write_path": "RegSetValueExW(REG_SZ) + RegFlushKey + readback compare",
+      "default_support": "supported",
+      "expected_reg_type": 1,
+      "registry_root": "HKLM",
+      "registry_subkey": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion",
+      "registry_value": "ProductId",
+      "verification_status": "documented_not_measured_on_host",
+      "manual_verification_recipe": "Compare `reg query \"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\" /v ProductId` before/after in a fresh cmd.exe, and check `winver` / Settings > System > About after restarting Explorer. Procmon: filter Path ends with `Windows NT\\CurrentVersion`, Operation RegQueryValue.",
+      "read_sources": [
+        "R-SMB-07",
+        "R-REG-09"
+      ],
+      "write_sources": [
+        "R-SMB-07",
+        "R-REG-09"
+      ],
+      "notes": "Alters only the ProductId display string read from the registry. Does NOT modify DigitalProductId, product key, or Windows activation state."
+    },
+    {
+      "category": "registry.computer_name",
+      "display_name": "Computer Name (NetBIOS + DNS hostname)",
+      "read_path": "GetComputerNameExW(ComputerNameNetBIOS / PhysicalDnsHostname) + HKLM\\SYSTEM\\CurrentControlSet\\Control\\ComputerName\\{ComputerName,ActiveComputerName}",
+      "write_path": "SetComputerNameExW(ComputerNamePhysicalDnsHostname) + pending registry readback (requires reboot)",
+      "default_support": "supported_requires_reboot",
+      "expected_reg_type": 1,
+      "registry_root": "HKLM",
+      "registry_subkey": "SYSTEM\\CurrentControlSet\\Control\\ComputerName\\ComputerName",
+      "registry_value": "ComputerName",
+      "verification_status": "documented_not_measured_on_host",
+      "manual_verification_recipe": "Before reboot, `GetComputerNameExW(ComputerNamePhysicalDnsHostname)` shows the pending name while `hostname` / ComputerNameNetBIOS still shows ActiveComputerName. After reboot, run `hostname` in a fresh cmd.exe. Refuse on domain-joined machines unless explicitly overridden, because renaming a domain-joined PC affects domain trust.",
+      "read_sources": [
+        "R-REG-03",
+        "R-REG-04"
+      ],
+      "write_sources": [
+        "R-REG-03",
+        "R-REG-04"
+      ],
+      "notes": "SetComputerNameExW updates both NetBIOS and first DNS label; names <= 15 chars keep them consistent. ActiveComputerName is updated by Windows at boot and is intentionally not patched live."
+    },
+    {
+      "category": "registry.hw_profile_guid",
+      "display_name": "Hardware Profile GUID (HwProfileGuid)",
+      "read_path": "GetCurrentHwProfileW(HW_PROFILE_INFOW::szHwProfileGuid) + HKLM\\SYSTEM\\CurrentControlSet\\Control\\IDConfigDB\\Hardware Profiles\\0001\\HwProfileGuid",
+      "write_path": "RegSetValueExW(REG_SZ {GUID}) + RegFlushKey + GetCurrentHwProfileW readback",
+      "default_support": "supported",
+      "expected_reg_type": 1,
+      "registry_root": "HKLM",
+      "registry_subkey": "SYSTEM\\CurrentControlSet\\Control\\IDConfigDB\\Hardware Profiles\\0001",
+      "registry_value": "HwProfileGuid",
+      "guid_style": "upper_braces",
+      "verification_status": "documented_not_measured_on_host",
+      "manual_verification_recipe": "Call GetCurrentHwProfileW from a separate small process (or SpoofCli --inspect) immediately after apply. If GetCurrentHwProfileW still returns the boot-cached GUID on a given build, the readback check will fail and the transaction will roll back automatically.",
+      "read_sources": [
+        "R-REG-06",
+        "R-COM-01"
+      ],
+      "write_sources": [
+        "R-REG-09",
+        "R-COM-01"
+      ],
+      "notes": "Stored with braces and uppercase hex ({XXXXXXXX-...}) to match HW_PROFILE_INFOW::szHwProfileGuid."
+    },
+    {
+      "category": "registry.sqm_machine_id",
+      "display_name": "Windows Telemetry / SQM MachineId",
+      "read_path": "RegQueryValueExW(HKLM\\SOFTWARE\\Microsoft\\SQMClient, MachineId)",
+      "write_path": "RegSetValueExW(REG_SZ {GUID}) + RegFlushKey + readback compare",
+      "default_support": "supported",
+      "expected_reg_type": 1,
+      "registry_root": "HKLM",
+      "registry_subkey": "SOFTWARE\\Microsoft\\SQMClient",
+      "registry_value": "MachineId",
+      "guid_style": "upper_braces",
+      "verification_status": "community_reported_not_measured_on_host",
+      "manual_verification_recipe": "Verify existence/type with `reg query HKLM\\SOFTWARE\\Microsoft\\SQMClient /v MachineId`. If key is absent, record key_existed=false so Restore removes the created key again. Confirm target read with Procmon Path contains `SQMClient`.",
+      "read_sources": [
+        "R-COM-01"
+      ],
+      "write_sources": [
+        "R-REG-09",
+        "R-COM-01"
+      ],
+      "notes": "Community-documented telemetry identifier; presence and consumers vary by Windows 11 build."
+    },
+    {
+      "category": "registry.sus_client_id",
+      "display_name": "Windows Update SusClientId",
+      "read_path": "RegQueryValueExW(HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate, SusClientId)",
+      "write_path": "RegSetValueExW(REG_SZ) + RegFlushKey + readback compare",
+      "default_support": "supported",
+      "expected_reg_type": 1,
+      "registry_root": "HKLM",
+      "registry_subkey": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate",
+      "registry_value": "SusClientId",
+      "guid_style": "lower_no_braces",
+      "verification_status": "community_reported_not_measured_on_host",
+      "manual_verification_recipe": "Verify with `reg query \"HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\" /v SusClientId`. Do not rotate SusClientIdValidation unless independently verified; default profiles leave it untouched.",
+      "read_sources": [
+        "R-COM-01"
+      ],
+      "write_sources": [
+        "R-REG-09",
+        "R-COM-01"
+      ],
+      "notes": "Disabled in privacy_standard profile; optional in QA profiles. Managed WSUS/Intune devices may re-provision this value."
+    },
+    {
+      "category": "registry.system_information",
+      "display_name": "ComputerHardwareIds / SystemInformation / HKLM\\HARDWARE BIOS mirrors",
+      "read_path": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\SystemInformation (ComputerHardwareId, ComputerHardwareIds) + HKLM\\HARDWARE\\DESCRIPTION\\System\\BIOS",
+      "write_path": "",
+      "default_support": "not_supported_on_this_platform",
+      "expected_reg_type": 1,
+      "verification_status": "documented_not_measured_on_host",
+      "manual_verification_recipe": "Compare `reg query HKLM\\SYSTEM\\CurrentControlSet\\Control\\SystemInformation` with WDK `ComputerHardwareIds.exe` output before and after reboot: CHIDs are SHA-hashed from real SMBIOS at every boot (R-REG-05), and HKLM\\HARDWARE is a volatile hive rebuilt at boot (R-REG-07, R-REG-08).",
+      "read_sources": [
+        "R-REG-05",
+        "R-REG-07",
+        "R-REG-08"
+      ],
+      "write_sources": [
+        "R-REG-05",
+        "R-REG-07"
+      ],
+      "notes": "Inspect and back up only. Editing these volatile/boot-derived mirrors does not persist across reboot and does not change GetSystemFirmwareTable('RSMB') or WMI SMBIOS classes."
+    },
+    {
+      "category": "volume.serial",
+      "display_name": "Filesystem Volume Serial Number",
+      "read_path": "GetVolumeInformationW + raw VBR sector 0 (NTFS 0x48/8B LE low32, FAT16 0x27/4B, FAT32 0x43/4B, exFAT 0x64/4B); volume-to-disk mapping via IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS",
+      "write_path": "FSCTL_LOCK_VOLUME -> patch validated VBR serial bytes -> FlushFileBuffers -> raw readback -> FSCTL_UNLOCK_VOLUME / FSCTL_DISMOUNT_VOLUME -> GetVolumeInformationW readback",
+      "default_support": "supported",
+      "verification_status": "documented_not_measured_on_host",
+      "manual_verification_recipe": "On a non-system data volume with all files closed, apply and run `vol D:` from a NEW cmd.exe plus SpoofCli --inspect. System/boot/pagefile volumes always fail FSCTL_LOCK_VOLUME online (R-VOL-06) and are reported blocked_online_system_volume. NTFS may cache the serial until dismount/reboot; verify `vol` after reboot if reported.",
+      "read_sources": [
+        "R-VOL-01",
+        "R-VOL-02",
+        "R-VOL-03",
+        "R-VOL-04",
+        "R-VOL-07",
+        "R-VOL-09",
+        "R-VOL-10"
+      ],
+      "write_sources": [
+        "R-VOL-03",
+        "R-VOL-04",
+        "R-VOL-06",
+        "R-VOL-08",
+        "R-VOL-09"
+      ],
+      "notes": "Note: IOCTL_STORAGE_QUERY_PROPERTY queries physical disk firmware serials, NOT the filesystem volume serial; both are inspected separately so they are never conflated. BitLocker-protected or read-only volumes are refused. Per Microsoft Sysinternals VolumeID (R-VOL-09), NTFS volume serial changes may not be visible via GetVolumeInformationW until the next reboot even after dismount/remount; Spoof verifies raw VBR bytes on disk and reports pending_reboot when the VSN cache lags."
+    },
+    {
+      "category": "network.mac_address",
+      "display_name": "Network Adapter MAC Address (current / locally administered)",
+      "read_path": "GetAdaptersAddresses(AF_UNSPEC) -> IP_ADAPTER_ADDRESSES::PhysicalAddress; matched to Class\\{4d36e972-e325-11ce-bfc1-08002be10318}\\NNNN via NetCfgInstanceId",
+      "write_path": "RegSetValueExW(NetworkAddress, REG_SZ 12 hex chars) + SetupDiCallClassInstaller(DIF_PROPERTYCHANGE, DICS_PROPCHANGE) + bounded GetAdaptersAddresses readback poll",
+      "default_support": "supported",
+      "expected_reg_type": 1,
+      "verification_status": "documented_driver_dependent_not_measured_on_host",
+      "manual_verification_recipe": "After apply, run `getmac /v` and `ipconfig /all` in a fresh cmd.exe and compare against SpoofCli --inspect. If a Wi-Fi/USB NIC driver ignores NetworkAddress, the readback poll fails and the step rolls back automatically. Verify permanent MAC distinction in Device Manager > Advanced > Network Address.",
+      "read_sources": [
+        "R-MAC-01",
+        "R-MAC-02",
+        "R-MAC-07",
+        "R-MAC-08"
+      ],
+      "write_sources": [
+        "R-MAC-03",
+        "R-MAC-04",
+        "R-MAC-05",
+        "R-MAC-06",
+        "R-MAC-07",
+        "R-MAC-08"
+      ],
+      "notes": "Changes the current/locally administered address only. Burned-in permanent address (OID_802_3_PERMANENT_ADDRESS) and EEPROM are not modified; doing so would require a driver/NDIS filter."
+    },
+    {
+      "category": "smbios",
+      "display_name": "SMBIOS Firmware Tables (Types 0, 1, 2, 3, 4, 17)",
+      "read_path": "GetSystemFirmwareTable('RSMB', 0, ...) -> RawSMBIOSData + DMTF DSP0134 structure walker; WMI Win32_BIOS / Win32_BaseBoard / Win32_ComputerSystemProduct",
+      "write_path": "",
+      "default_support": "requires_kernel_driver",
+      "verification_status": "documented_not_measured_on_host",
+      "manual_verification_recipe": "Compare SpoofCli --inspect Type 1 UUID and serials with `Get-CimInstance Win32_ComputerSystemProduct | select UUID,IdentifyingNumber` and `Get-CimInstance Win32_BaseBoard`. Patching a local buffer copy only affects our own process; system-wide substitution requires a signed kernel firmware-table/WMI hook or OEM firmware tool (separate track, out of scope).",
+      "read_sources": [
+        "R-SMB-01",
+        "R-SMB-02",
+        "R-SMB-03",
+        "R-SMB-04",
+        "R-SMB-05"
+      ],
+      "write_sources": [
+        "R-SMB-01",
+        "R-SMB-06",
+        "R-SMB-07"
+      ],
+      "notes": "Microsoft explicitly documents that applications cannot write to low physical memory (R-SMB-01) and WMI UUID is read-only (R-SMB-05). Cross-process DLL/API hook injection is excluded by design. Full raw RSMB blob is backed up into the restore point for audit."
+    },
+    {
+      "category": "storage.hwid",
+      "display_name": "Physical Disk HWID (firmware serial / PNPDeviceID / DUID)",
+      "read_path": "IOCTL_STORAGE_QUERY_PROPERTY(StorageDeviceProperty) on \\\\.\\PhysicalDriveN + WMI Win32_DiskDrive.SerialNumber / PNPDeviceID + Win32_PhysicalMedia.SerialNumber + IOCTL_DISK_GET_DRIVE_LAYOUT_EX",
+      "write_path": "",
+      "default_support": "requires_kernel_driver",
+      "verification_status": "documented_not_measured_on_host",
+      "manual_verification_recipe": "Compare IOCTL_STORAGE_QUERY_PROPERTY serial in SpoofCli --inspect with `Get-CimInstance Win32_DiskDrive | select Index,Model,SerialNumber,PNPDeviceID`. Note NVMe/SATA inquiry/VPD serials come from storport/disk.sys; Enum\\SCSI / Enum\\STORAGE keys are SYSTEM-owned PnP state.",
+      "read_sources": [
+        "R-STO-01",
+        "R-STO-02",
+        "R-STO-03",
+        "R-STO-05"
+      ],
+      "write_sources": [
+        "R-STO-01",
+        "R-STO-02",
+        "R-STO-04"
+      ],
+      "notes": "Firmware serials and PnP instance IDs are not substitutable from user mode without a storage filter driver. MBR/GPT disk signature changes on system disks break BCD boot references (R-STO-04) and are excluded as destructive."
+    },
+    {
+      "category": "gpu.identity",
+      "display_name": "GPU Adapter Identity (DXGI AdapterLuid / PCI IDs / PNPDeviceID)",
+      "read_path": "CreateDXGIFactory1 -> IDXGIAdapter1::GetDesc1 (AdapterLuid, Description, VendorId/DeviceId/SubSysId/Revision) + WMI Win32_VideoController",
+      "write_path": "",
+      "default_support": "requires_kernel_driver",
+      "verification_status": "documented_not_measured_on_host",
+      "manual_verification_recipe": "Run SpoofCli --inspect and compare DXGI AdapterLuid across reboots (LUID is allocated per boot/device start by dxgkrnl) and `Get-CimInstance Win32_VideoController | select Name,PNPDeviceID`.",
+      "read_sources": [
+        "R-GPU-01",
+        "R-GPU-02"
+      ],
+      "write_sources": [
+        "R-GPU-01",
+        "R-GPU-02"
+      ],
+      "notes": "Inspect-only. AdapterLuid and WDDM PCI identity are kernel-managed; no supported user-mode substitution API exists."
+    },
+    {
+      "category": "efi.variables",
+      "display_name": "UEFI Firmware Variables",
+      "read_path": "GetFirmwareEnvironmentVariableExW with SE_SYSTEM_ENVIRONMENT_NAME (SecureBoot global variable {8be4df61-93ca-11d2-aa0d-00e098032b8c})",
+      "write_path": "",
+      "default_support": "not_supported_on_this_platform",
+      "verification_status": "documented_not_measured_on_host",
+      "manual_verification_recipe": "Run `Confirm-SecureBootUEFI` in elevated PowerShell and compare with SpoofCli --inspect. ERROR_INVALID_FUNCTION indicates legacy BIOS/CSM boot. Enumerating vendor identity variables requires firmware-specific GUIDs and must never write SecureBoot/PK/KEK/db/dbx.",
+      "read_sources": [
+        "R-EFI-01"
+      ],
+      "write_sources": [
+        "R-EFI-02"
+      ],
+      "notes": "Inspect SecureBoot state only. Modifying authenticated UEFI variables under Secure Boot is blocked without proper signatures and risks unbootable firmware."
+    },
+    {
+      "category": "monitor.edid",
+      "display_name": "Monitor EDID / Serial Number",
+      "read_path": "WMI Root\\wmi WmiMonitorID (ManufacturerName, ProductCodeID, SerialNumberID uint16 arrays) + HKLM\\SYSTEM\\CurrentControlSet\\Enum\\DISPLAY\\*\\*\\Device Parameters\\EDID",
+      "write_path": "",
+      "default_support": "not_supported_on_this_platform",
+      "verification_status": "documented_not_measured_on_host",
+      "manual_verification_recipe": "Run `Get-CimInstance -Namespace root\\wmi WmiMonitorID` and compare decoded serial with SpoofCli --inspect; verify EDID header 00 FF FF FF FF FF FF 00 in Enum\\DISPLAY. Overriding EDID requires a monitor INF override or display/filter driver plus replug/reboot.",
+      "read_sources": [
+        "R-EDID-01",
+        "R-COM-01"
+      ],
+      "write_sources": [
+        "R-EDID-01"
+      ],
+      "notes": "Inspect-only. WmiMonitorID is read-only and monitor.sys reads EDID over DDC/CI at device arrival."
+    },
+    {
+      "category": "tpm.identity",
+      "display_name": "TPM 2.0 Identity / Attestation",
+      "read_path": "WMI Root\\CIMV2\\Security\\MicrosoftTpm Win32_Tpm (IsEnabled / IsActivated methods, optional properties)",
+      "write_path": "",
+      "default_support": "not_supported_on_this_platform",
+      "verification_status": "documented_not_measured_on_host",
+      "manual_verification_recipe": "Run `Get-Tpm` in elevated PowerShell (TpmPresent, TpmReady, ManufacturerIdTxt, SpecVersion) and compare with SpoofCli --inspect. Never invoke Clear/TakeOwnership/SetPhysicalPresenceRequest: doing so can trigger BitLocker recovery and invalidate Windows Hello keys.",
+      "read_sources": [
+        "R-TPM-01"
+      ],
+      "write_sources": [
+        "R-TPM-01"
+      ],
+      "notes": "Inspect-only. TPM Endorsement Key is hardware-sealed; spoofing TPM attestation from user mode is not possible and destructive TPM reset is out of scope."
+    }
+  ]
+}

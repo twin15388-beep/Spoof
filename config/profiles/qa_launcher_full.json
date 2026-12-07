@@ -1,0 +1,70 @@
+{
+  "schema_version": "1.0.0",
+  "name": "qa_launcher_full",
+  "description": "Target-agnostic QA / launcher compatibility profile covering all supported user-mode registry identifiers (including ProductId, SusClientId, and ComputerName — ComputerName requires a reboot), non-system volume serials, physical MAC overrides, plus full inspect/backup coverage of SMBIOS, storage, GPU, EFI, EDID, TPM, and CHID mirrors. Unsupported kernel-managed identifiers are recorded as unsupported in the restore point rather than silently ignored. Do not use on domain-joined machines with ComputerName enabled.",
+  "on_unsupported": "skip_and_record",
+  "identifiers": {
+    "registry.machine_guid": {
+      "enabled": true,
+      "mode": "generate_random"
+    },
+    "registry.product_id": {
+      "enabled": true,
+      "mode": "generate_random"
+    },
+    "registry.hw_profile_guid": {
+      "enabled": true,
+      "mode": "generate_random"
+    },
+    "registry.sqm_machine_id": {
+      "enabled": true,
+      "mode": "generate_random"
+    },
+    "registry.sus_client_id": {
+      "enabled": true,
+      "mode": "generate_random"
+    },
+    "registry.computer_name": {
+      "enabled": true,
+      "mode": "generate_random",
+      "prefix": "QA-PC-"
+    },
+    "volume.serial": [
+      {
+        "enabled": true,
+        "target": "all_non_system",
+        "mode": "generate_random"
+      }
+    ],
+    "network.mac_address": [
+      {
+        "enabled": true,
+        "adapter_match": "all_physical",
+        "mode": "generate_random",
+        "require_locally_administered": true
+      }
+    ],
+    "smbios": {
+      "enabled": true
+    },
+    "storage.hwid": {
+      "enabled": true
+    },
+    "gpu.identity": {
+      "enabled": true
+    },
+    "efi.variables": {
+      "enabled": true
+    },
+    "monitor.edid": {
+      "enabled": true
+    },
+    "tpm.identity": {
+      "enabled": true
+    },
+    "registry.system_information": {
+      "enabled": true
+    },
+    "registry.custom": []
+  }
+}
