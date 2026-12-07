@@ -88,6 +88,7 @@ ImVec4 OutcomeColor(TransactionOutcome o) {
     case TransactionOutcome::RefusedPreflight:
         return kRed;
     }
+    return kRed;
 }
 
 std::string ProfileDisplayName(const std::string& fullPath) {
@@ -719,7 +720,7 @@ void MenuWindow::DrawHeaderAndActions() {
 
     // ---- Profile bar ----
     const ImGuiWindowFlags profileFlags = showAdvanced_ ? 0 : ImGuiWindowFlags_NoScrollbar;
-    if (ImGui::BeginChild("##profile_bar", ImVec2(0, showAdvanced_ ? 152 : 50), true, profileFlags)) {
+    if (ImGui::BeginChild("##profile_bar", ImVec2(0.0f, showAdvanced_ ? 152.0f : 50.0f), true, profileFlags)) {
         ImGui::BeginDisabled(busy);
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted("Профиль:");
@@ -895,7 +896,7 @@ void MenuWindow::DrawLogPanel() {
     if (lastReport_) {
         const auto col = OutcomeColor(lastReport_->outcome);
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.10f, 0.12f, 0.15f, 1.0f));
-        if (ImGui::BeginChild("##outcome_card", ImVec2(0, lastReport_->restorePointDir.empty() ? 66 : 86), true)) {
+        if (ImGui::BeginChild("##outcome_card", ImVec2(0.0f, lastReport_->restorePointDir.empty() ? 66.0f : 86.0f), true)) {
             ImGui::TextColored(col, "%s", OutcomeTitleRu(lastReport_->outcome).c_str());
             ImGui::TextWrapped("%s", lastReport_->summary.c_str());
             if (!lastReport_->restorePointDir.empty()) {
