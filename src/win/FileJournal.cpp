@@ -4,6 +4,7 @@
 #include "spoof/Generators.hpp"
 
 #include <aclapi.h>
+#include <sddl.h>
 #include <shlobj.h>
 
 #include <algorithm>
@@ -28,49 +29,29 @@ bool IsSafeIdentifierComponent(std::string_view s) {
 }
 
 struct RestrictedSecurityDescriptor {
-    PSID adminSid = nullptr;
-    PSID systemSid = nullptr;
-    PACL dacl = nullptr;
-    SECURITY_DESCRIPTOR sd{};
+    LocalFreeBuffer sdBuffer;
+    PSECURITY_DESCRIPTOR sd = nullptr;
     bool valid = false;
 
     RestrictedSecurityDescriptor() {
-        DWORD adminSize = sizeof(adminBuf_);
-        DWORD sysSize = sizeof(sysBuf_);
-        if (!::CreateWellKnownSid(WinBuiltinAdministratorsSid, nullptr, adminBuf_, &adminSize) ||
-            !::CreateWellKnownSid(WinLocalSystemSid, nullptr, sysBuf_, &sysSize)) {
+        // SDDL (MS Learn "Security Descriptor String Format"):
+        //   O:BA  owner = BUILTIN\Administrators
+        //   G:SY  group = SYSTEM
+        //   D:P   DACL present and SE_DACL_PROTECTED (no implicit parent ACE inheritance)
+        //   (A;OICI;FA;;;BA / SY) allow GENERIC_ALL to Admins/SYSTEM, inherited by child files & subdirs.
+        // ConvertStringSecurityDescriptorToSecurityDescriptorW returns a properly aligned LocalAlloc buffer,
+        // avoiding raw PACL alignment (RtlValidAcl requires DWORD alignment -> ERROR_INVALID_ACL 1336).
+        static constexpr wchar_t kSddl[] = L"O:BAG:SYD:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)";
+        PSECURITY_DESCRIPTOR raw = nullptr;
+        ::SetLastError(ERROR_SUCCESS);
+        if (!::ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                kSddl, SDDL_REVISION_1, &raw, nullptr) || raw == nullptr) {
             return;
         }
-        // In an absolute SECURITY_DESCRIPTOR, SetSecurityDescriptorOwner/Group store raw PSID pointers:
-        // the backing SID buffers MUST live as members (not stack locals of this constructor).
-        adminSid = static_cast<PSID>(adminBuf_);
-        systemSid = static_cast<PSID>(sysBuf_);
-        dacl = reinterpret_cast<PACL>(aclStorage_.data());
-        const DWORD aclLen = static_cast<DWORD>(aclStorage_.size());
-        if (!::InitializeAcl(dacl, aclLen, ACL_REVISION)) {
-            return;
-        }
-        const DWORD inherit = OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE;
-        if (!::AddAccessAllowedAceEx(dacl, ACL_REVISION, inherit, GENERIC_ALL, adminSid) ||
-            !::AddAccessAllowedAceEx(dacl, ACL_REVISION, inherit, GENERIC_ALL, systemSid)) {
-            return;
-        }
-        // SE_DACL_PROTECTED blocks implicit ACE inheritance from %ProgramData%. Freshly initialized
-        // security descriptors have no SACL, so SetSecurityDescriptorSacl (SE_SECURITY_NAME) is unneeded.
-        if (!::InitializeSecurityDescriptor(&sd, SECURITY_DESCRIPTOR_REVISION) ||
-            !::SetSecurityDescriptorOwner(&sd, adminSid, FALSE) ||
-            !::SetSecurityDescriptorGroup(&sd, systemSid, FALSE) ||
-            !::SetSecurityDescriptorDacl(&sd, TRUE, dacl, FALSE) ||
-            !::SetSecurityDescriptorControl(&sd, SE_DACL_PROTECTED, SE_DACL_PROTECTED)) {
-            return;
-        }
+        sdBuffer = LocalFreeBuffer(reinterpret_cast<HLOCAL>(raw));
+        sd = raw;
         valid = true;
     }
-
-private:
-    uint8_t adminBuf_[SECURITY_MAX_SID_SIZE]{};
-    uint8_t sysBuf_[SECURITY_MAX_SID_SIZE]{};
-    std::array<uint8_t, 1024> aclStorage_{};
 };
 
 // Rejects reparse points (symlinks/junctions) and non-Admin/SYSTEM owners on pre-existing folders.
@@ -147,7 +128,7 @@ bool WriteFileDurableRestricted(const std::filesystem::path& path, std::span<con
     }
     SECURITY_ATTRIBUTES sa{};
     sa.nLength = sizeof(sa);
-    sa.lpSecurityDescriptor = &sec.sd;
+    sa.lpSecurityDescriptor = sec.sd;
 
     UniqueHandle h(::CreateFileW(path.c_str(), GENERIC_WRITE, 0, &sa, CREATE_ALWAYS,
                                  FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH, nullptr));
@@ -220,7 +201,7 @@ std::optional<TransactionLock> TransactionLock::Acquire(DWORD timeoutMs, bool& a
     }
     SECURITY_ATTRIBUTES sa{};
     sa.nLength = sizeof(sa);
-    sa.lpSecurityDescriptor = &sec.sd;
+    sa.lpSecurityDescriptor = sec.sd;
     HANDLE raw = ::CreateMutexW(&sa, FALSE, kTransactionMutexName);
     if (raw == nullptr) {
         err = MakeLastError("CreateMutexW", ::GetLastError());
@@ -269,7 +250,7 @@ bool FileJournal::EnsureRestrictedDirectory(const std::filesystem::path& dir, Wi
     }
     SECURITY_ATTRIBUTES sa{};
     sa.nLength = sizeof(sa);
-    sa.lpSecurityDescriptor = &sec.sd;
+    sa.lpSecurityDescriptor = sec.sd;
 
     std::vector<std::filesystem::path> chain;
     std::filesystem::path cur = dir;
@@ -376,7 +357,7 @@ bool FileJournal::AppendWal(
     }
     SECURITY_ATTRIBUTES sa{};
     sa.nLength = sizeof(sa);
-    sa.lpSecurityDescriptor = &sec.sd;
+    sa.lpSecurityDescriptor = sec.sd;
 
     const std::string line = FormatJournalLine(entry) + "\r\n";
     UniqueHandle h(::CreateFileW(WalPath(restorePointDir).c_str(), FILE_APPEND_DATA, FILE_SHARE_READ, &sa,

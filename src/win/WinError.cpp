@@ -4,10 +4,19 @@
 #include "spoof/Encoding.hpp"
 #include "spoof/Generators.hpp"
 
+#include <cstdio>
 #include <limits>
 #include <vector>
 
 namespace spoof::win {
+
+namespace {
+std::string HexCode32(uint32_t v) {
+    char buf[16]{};
+    std::snprintf(buf, sizeof(buf), "0x%08lX", static_cast<unsigned long>(v));
+    return buf;
+}
+} // namespace
 
 std::string WideToUtf8(std::wstring_view wide) {
     if (wide.empty()) {
@@ -55,7 +64,7 @@ std::string FormatSystemMessage(DWORD code) {
     const DWORD len = ::FormatMessageW(flags, nullptr, code, MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT),
                                        reinterpret_cast<LPWSTR>(&raw), 0, nullptr);
     if (len == 0 || raw == nullptr) {
-        return "error 0x" + HexEncode(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(&code), 4), true);
+        return "error " + HexCode32(code);
     }
     LocalFreeBuffer holder(reinterpret_cast<HLOCAL>(raw));
     std::string msg = TrimAscii(WideToUtf8(std::wstring_view(raw, len)));
@@ -94,11 +103,11 @@ std::string WinError::Describe() const {
         return context.empty() ? "ok" : context;
     }
     const auto code32 = static_cast<uint32_t>(code);
-    const std::string hex = HexEncode(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(&code32), 4), true);
+    const std::string hex = HexCode32(code32);
     if (code > 0 && code <= 0xFFFF) {
-        return context + ": " + message + " [Win32 code " + std::to_string(code) + " / 0x" + hex + "]";
+        return context + ": " + message + " [Win32 code " + std::to_string(code) + " / " + hex + "]";
     }
-    return context + ": " + message + " [0x" + hex + "]";
+    return context + ": " + message + " [" + hex + "]";
 }
 
 } // namespace spoof::win

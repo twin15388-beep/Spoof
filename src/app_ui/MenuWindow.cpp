@@ -567,15 +567,17 @@ void MenuWindow::DrawHeaderAndActions() {
     // ---- Banners (compact) ----
     if (!storeError_.empty()) {
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.32f, 0.07f, 0.07f, 1.0f));
-        if (ImGui::BeginChild("##store_err", ImVec2(0, 44), true)) {
-            ImGui::TextColored(kRed, "Хранилище бэкапов: %s", storeError_.c_str());
+        if (ImGui::BeginChild("##store_err", ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY)) {
+            ImGui::PushStyleColor(ImGuiCol_Text, kRed);
+            ImGui::TextWrapped("Хранилище бэкапов: %s", storeError_.c_str());
+            ImGui::PopStyleColor();
         }
         ImGui::EndChild();
         ImGui::PopStyleColor();
     }
     if (rebootNeeded && !confirmRebootBannerDismissed_) {
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.30f, 0.21f, 0.05f, 1.0f));
-        if (ImGui::BeginChild("##reboot_banner", ImVec2(0, 42), true)) {
+        if (ImGui::BeginChild("##reboot_banner", ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY)) {
             ImGui::TextColored(kAmber, "Требуется перезагрузка Windows, чтобы изменения вступили в силу.");
             ImGui::SameLine();
             ImGui::BeginDisabled(busy);
@@ -592,15 +594,18 @@ void MenuWindow::DrawHeaderAndActions() {
     }
     if (interrupted) {
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.32f, 0.07f, 0.07f, 1.0f));
-        if (ImGui::BeginChild("##recovery_banner", ImVec2(0, 42), true)) {
-            ImGui::TextColored(kRed, "Найдена прерванная операция. Нажми «ВОССТАНОВЛЕНИЕ» перед новым применением.");
+        if (ImGui::BeginChild("##recovery_banner", ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY)) {
+            ImGui::PushStyleColor(ImGuiCol_Text, kRed);
+            ImGui::TextWrapped("Найдена прерванная операция. Нажми «ВОССТАНОВЛЕНИЕ» перед новым применением.");
+            ImGui::PopStyleColor();
         }
         ImGui::EndChild();
         ImGui::PopStyleColor();
     }
 
     // ---- Profile bar ----
-    if (ImGui::BeginChild("##profile_bar", ImVec2(0, showAdvanced_ ? 132 : 46), true)) {
+    const ImGuiWindowFlags profileFlags = showAdvanced_ ? 0 : ImGuiWindowFlags_NoScrollbar;
+    if (ImGui::BeginChild("##profile_bar", ImVec2(0, showAdvanced_ ? 152 : 50), true, profileFlags)) {
         ImGui::BeginDisabled(busy);
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted("Профиль:");
@@ -624,8 +629,8 @@ void MenuWindow::DrawHeaderAndActions() {
             ImGui::EndCombo();
         }
         ImGui::SameLine();
-        if (ImGui::Checkbox("Доп.", &showAdvanced_)) {}
-        ImGui::SameLine();
+        ImGui::Checkbox("Доп.", &showAdvanced_);
+        ImGui::SameLine(0.0f, 18.0f);
         if (activeBackup && selectedRestoreIndex_ >= 0 && selectedRestoreIndex_ < static_cast<int>(restorePoints_.size())) {
             const auto& rp = restorePoints_[static_cast<size_t>(selectedRestoreIndex_)];
             ImGui::TextColored(kAmber, "Бэкап: %s (%s)", rp.profileName.c_str(), rp.createdUtc.c_str());
